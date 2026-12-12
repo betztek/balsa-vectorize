@@ -26,9 +26,10 @@ fits (owner, 2026-12-11). Order:
 - [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
       and ground truth) and a notch-width check.
 - [ ] PDF intake: page inventory (vector vs embedded scan, dpi); native-resolution scan
-      extraction; vector path extraction for the fast path. Check each library's license
-      before adding it: this repo is MIT (pdfminer.six MIT and pikepdf MPL-2.0 look
-      compatible; PyMuPDF is AGPL, avoid; all assumed until checked).
+      extraction; vector path extraction for the fast path. Pick the best library; a
+      permissive license only breaks ties (CLAUDE.md → Dependencies). Candidates:
+      PyMuPDF (AGPL, assumed), pdfminer.six (MIT, assumed), pikepdf (MPL-2.0, assumed),
+      poppler's pdfimages as a command (GPL, assumed; present on cloud VMs).
 - [ ] Calibration tool: fit per-axis scale from reference dimensions.
 - [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.

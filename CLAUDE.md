@@ -60,6 +60,9 @@ All checks pass before a commit.
   conversions in code blocks.
 - Part data model: `.claude/rules/part-model.md`. Change it there first, then the code.
 - Design rationale and decisions: `docs/DESIGN.md`. Read it before changing direction.
+- Dependencies: the better tool wins; a permissive license is only a weak tiebreaker
+  (owner, 2026-12-11). Check and record each dependency's license when adding it. Never
+  vendor third-party code into this repo.
 
 ## Git
 
