@@ -27,12 +27,14 @@ swaps) depend on this.
 ## plan.yaml
 
 - `id`, `title`, `designer`, `source` (where the scan came from), `license`
-- `sheets`: list of `{id, file, dpi, calibration}`. `calibration` = per-axis scale
-  (mm per px in X and Y), rotation, and the reference dimensions it was fitted to,
-  each with `{label, expected_mm, measured_px}`.
+- `sheets`: list of `{id, file, dpi, line_mm?, calibration}`. `file` is relative to the
+  plan directory. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
+  `{mm_per_px: [x, y], rotation_deg, references}`, `references` being the reference
+  dimensions it was fitted to, each `{label, expected_mm, measured_px}`.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
-- `fit`: default fit allowance and kerf per material, mm.
+- `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch
+  uses the entry for its mated material, else `default` (assumed, 2026-12-12).
 
 ## parts/<part-id>.json
 
@@ -44,8 +46,8 @@ swaps) depend on this.
 | `grain_deg` | grain direction relative to the part's x axis |
 | `outline` | closed path in mm, part-local coordinates: lines, arcs, cubic splines |
 | `features` | list of typed features, below |
-| `provenance` | sheet id, the transform from sheet px to part mm, crop box, tool + version |
-| `status` | `traced` → `verified` → `approved` (only the owner sets `approved`) |
+| `provenance` | `sheet` id, `transform` (sheet px → part mm, below), `crop_px` `[u0, v0, u1, v1]`, `tool`, `version` |
+| `status` | `traced` → `verified` → `approved` (only the owner sets `approved`); `generated` for synthetic ground truth |
 | `flags` | open questions, e.g. "outline hidden under hatching at TE" |
 
 Feature types (start small, add when a real plan needs one):
