@@ -1,0 +1,43 @@
+"""Command line entry point.
+
+Every command prints one JSON object on stdout, so an agent can parse it.
+Errors are {"error": {"code": ..., "message": ...}} with a non-zero exit code.
+"""
+
+import argparse
+import json
+import sys
+
+from balsa_vectorize import __version__
+
+
+class _JsonArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        code = "unknown_command" if "invalid choice" in message else "bad_arguments"
+        _emit({"error": {"code": code, "message": message}})
+        sys.exit(2)
+
+
+def _emit(obj):
+    print(json.dumps(obj))
+
+
+def build_parser():
+    parser = _JsonArgumentParser(prog="bv", description=__doc__)
+    parser.add_argument("--version", action="store_true", help="print version as JSON")
+    parser.add_subparsers(dest="command")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.version:
+        _emit({"version": __version__})
+        return 0
+    parser.print_help(sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
