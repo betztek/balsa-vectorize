@@ -4,7 +4,7 @@ Updated: 2026-12-11
 
 ## Now
 
-Repo set up: package skeleton, `bv` command line with `--version`, CI (`ci-ok`), part
+Repo set up (PR #1 merged): package skeleton, `bv` command line with `--version`, CI (`ci-ok`), part
 model draft in `.claude/rules/part-model.md` (proposed, owner review pending).
 No vectorizing code yet.
 
@@ -32,6 +32,9 @@ No vectorizing code yet.
 
 ## Owner
 
+- [ ] Optional, when installs get slow: ask a Claude Code session to set the cloud
+      environment's setup script to run `scripts/setup.sh`, and record whether it worked
+      in CLAUDE.md → Environment quirks.
 - [ ] Review the part model (`.claude/rules/part-model.md`): approve or change.
 
 ## Dead ends
@@ -40,4 +43,5 @@ No vectorizing code yet.
 
 ## Done (recent)
 
+- 2026-12-11 Setup PR #1 merged. Design rationale written to `docs/DESIGN.md`.
 - 2026-12-11 Repo created, MIT license, Claude GitHub App installed, branch auto-delete on (owner).

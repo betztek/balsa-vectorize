@@ -59,6 +59,7 @@ All checks pass before a commit.
 - Units: internal geometry is mm. Docs: imperial with metric in parentheses. Never
   conversions in code blocks.
 - Part data model: `.claude/rules/part-model.md`. Change it there first, then the code.
+- Design rationale and decisions: `docs/DESIGN.md`. Read it before changing direction.
 
 ## Git
 
@@ -89,5 +90,6 @@ item updates it in the same commit. No status in this file.
 
 - `gh pr …` and other GraphQL `gh` commands are refused in cloud sessions. Use `gh api repos/betztek/balsa-vectorize/…` (REST).
 - Claude Code project threads don't run `.claude/settings.json` hooks, so session start runs
-  `scripts/setup.sh` itself. Environments can only be edited in the claude.ai UI; move installs
-  into the environment's setup script only if they get slow (it is cached, this is not).
+  `scripts/setup.sh` itself. The environment's setup script is cached and this is not: if
+  installs get slow, set the environment's setup script to run `scripts/setup.sh`. Newer
+  sessions may be able to edit the environment themselves (owner, 2026-12-11; untested).
