@@ -12,29 +12,43 @@ No vectorizing code yet.
 
 1. Synthetic plan generator (first item under Next): one rib with known outline and two
    spar notches, rendered to a PNG at a stated dpi; ground truth as a part file. Test first.
-2. Printable marker sheets (AprilTag 36h11) and a ChArUco target as PDFs, so the owner can
-   build the capture board (`docs/DESIGN.md` → Capture).
+2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
+   native dpi); extract the scan at native resolution without re-rendering.
 
 ## Next
+
+Digital plans first; the physical capture rig waits until a part cut from a digital plan
+fits (owner, 2026-12-11). Order:
 
 - [ ] Phase 0: synthetic plan generator. Draws ribs/formers with known geometry, then
       degrades them (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
       tone). Output: image + ground-truth part files. This is the public test suite.
 - [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
       and ground truth) and a notch-width check.
-- [ ] Capture: printable marker sheets and ChArUco target (PDF).
-- [ ] Capture: synthetic phone-tile simulator (distortion, perspective, lighting, noise,
-      waviness) for stitch tests.
-- [ ] Capture: lens calibration, board survey, marker-anchored stitch, clean-up, QA report
-      with residuals in mm (`docs/DESIGN.md` → Capture).
+- [ ] PDF intake: page inventory (vector vs embedded scan, dpi); native-resolution scan
+      extraction; vector path extraction for the fast path. Check each library's license
+      before adding it: this repo is MIT (pdfminer.six MIT and pikepdf MPL-2.0 look
+      compatible; PyMuPDF is AGPL, avoid; all assumed until checked).
 - [ ] Calibration tool: fit per-axis scale from reference dimensions.
 - [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
 - [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
-- [ ] Phase 1: one rib from a real scan (private repo) → DXF → laser → fits the spar.
+- [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
+      This is the gate for building the capture rig.
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
 - [ ] When CC or public-domain test files are first needed: revisit the approval rule for
       third-party files in this repo. Kept as "owner approves each" for now (owner, 2026-12-11).
+
+Capture track, software only, in parallel when the digital track is waiting:
+
+- [ ] Synthetic phone-tile simulator (distortion, perspective, lighting, noise, waviness).
+- [ ] Marker-anchored stitch, clean-up and QA report, tested on simulated tiles.
+
+After the Phase 1 gate (physical):
+
+- [ ] Printable marker sheets (AprilTag 36h11) and ChArUco target (PDF); lens calibration;
+      board survey; rig build (`docs/DESIGN.md` → Capture).
+
 - Later: nesting (Deepnest/SVGnest, rotation 0/180° for grain), 3D assembly + checks
   (build123d → glTF → three.js), rescaling to real stock sizes, airfoil tools, foam plans.
 
@@ -44,7 +58,8 @@ No vectorizing code yet.
 
 ## Owner
 
-- [ ] Build the capture rig once Claude has made the marker PDFs: flat board ~4" (100 mm)
+- [ ] After the Phase 1 gate (a part from a digital plan cut and fitting): build the capture
+      rig once Claude has made the marker PDFs: flat board ~4" (100 mm)
       bigger than your largest plan each side, markers printed matte and spray-glued around
       the border, a cover sheet (poster-frame glass or ⅛" (3 mm) acrylic), two side lights,
       an overhead phone mount or rail. Details: `docs/DESIGN.md` → Capture.

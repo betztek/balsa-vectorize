@@ -27,6 +27,17 @@ output so they run in cloud sessions with no GUI.
 Plans that are already vector PDFs (redrawn plans, all Flite Test plans) take a fast path:
 extract the paths, don't trace.
 
+## Digital plans first (owner, 2026-12-11)
+
+The software is proven on plans that are already digital before any money goes into the
+capture rig. The gate: one part from a digital plan cut on the laser and fitting its spar.
+Capture software (tile simulator, stitching) can progress in parallel on synthetic data.
+
+- Most Outerzone PDFs are scans wrapped in a PDF (assumed; checked per file by the intake
+  tool). Extract the embedded image at its native resolution; re-rendering the page loses
+  detail. Their scale is often off, which exercises the calibration step on real plans.
+- Redrawn plans and Flite Test plans are often vector PDFs: extract the paths (fast path).
+
 ## Capture: phone first (owner, 2026-12-11)
 
 Most plans will be photographed with a phone, not scanned (owner). Small plans (up to
