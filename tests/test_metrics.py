@@ -81,9 +81,8 @@ def test_notch_geometry_of_rib_r1():
         (pytest.approx([50.0, 18.0]), pytest.approx([0.0, -1.0])),
         (pytest.approx([50.0, 0.0]), pytest.approx([0.0, 1.0])),
     ]
-    assert [(n["width_mm"], n["depth_mm"]) for n in got] == pytest.approx(
-        [(SPAR, SPAR), (SPAR, SPAR)]
-    )
+    for n in got:
+        assert (n["width_mm"], n["depth_mm"]) == pytest.approx((SPAR, SPAR))
 
 
 def test_notch_across_width_uses_the_spar_width():
