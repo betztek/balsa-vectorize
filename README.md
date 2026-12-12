@@ -9,7 +9,8 @@ curve fitting, notch detection, export. Parts are stored with their meaning (mat
 grain, "this notch takes the main spar"), so notches are regenerated to fit real stock
 instead of traced.
 
-Status: early setup. See [`docs/STATUS.md`](docs/STATUS.md).
+Status: early setup. See [`docs/STATUS.md`](docs/STATUS.md). Why it's built this way:
+[`docs/DESIGN.md`](docs/DESIGN.md).
 
 No plans are included here. Test data is synthetic.
 
