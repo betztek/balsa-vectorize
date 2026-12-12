@@ -52,7 +52,7 @@ def _fit(points):
     return (mu, mv), (math.cos(theta), math.sin(theta))
 
 
-def measure_line(sheet, box_px):
+def _dark_pixels(sheet, box_px):
     sheet = Path(sheet)
     if not sheet.is_file():
         raise MeasureError("not_found", f"no such file: {sheet}")
@@ -71,7 +71,12 @@ def measure_line(sheet, box_px):
     dark = [(u0 + i % rw + 0.5, v0 + i // rw + 0.5) for i, val in enumerate(data) if val <= t]
     if len(dark) < MIN_PIXELS:
         raise MeasureError("no_line", f"box {box_px} holds under {MIN_PIXELS} dark pixels")
+    return sheet, [u0, v0, u1, v1], t, dark
 
+
+def measure_line(sheet, box_px):
+    sheet, box, t, dark = _dark_pixels(sheet, box_px)
+    u0, v0, u1, v1 = box
     pts = dark
     band = None
     for _ in range(3):
@@ -120,3 +125,111 @@ def measure_line(sheet, box_px):
         "threshold": t,
         "flags": flags,
     }
+
+
+def _fit_ellipse(points):
+    """Axis-aligned ellipse A·u² + C·v² + D·u + E·v = 1 by least squares (centred, scaled)."""
+    n = len(points)
+    cu = sum(p[0] for p in points) / n
+    cv = sum(p[1] for p in points) / n
+    k = max(max(abs(p[0] - cu), abs(p[1] - cv)) for p in points) or 1.0
+    rows = [((p[0] - cu) / k, (p[1] - cv) / k) for p in points]
+    feats = [(x * x, y * y, x, y) for x, y in rows]
+    ata = [[sum(f[i] * f[j] for f in feats) for j in range(4)] for i in range(4)]
+    atb = [sum(f[i] for f in feats) for i in range(4)]
+    a, c, d, e = _solve(ata, atb)
+    if a <= 0 or c <= 0:
+        raise MeasureError("no_circle", "dark pixels don't form an ellipse")
+    xc, yc = -d / (2 * a), -e / (2 * c)
+    g = 1 + a * xc * xc + c * yc * yc
+    return (cu + xc * k, cv + yc * k), (math.sqrt(g / a) * k, math.sqrt(g / c) * k)
+
+
+def _solve(m, b):
+    """Gaussian elimination with partial pivoting for a small dense system."""
+    n = len(b)
+    m = [row[:] + [b[i]] for i, row in enumerate(m)]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(m[r][col]))
+        if abs(m[piv][col]) < 1e-12:
+            raise MeasureError("no_circle", "dark pixels don't form an ellipse")
+        m[col], m[piv] = m[piv], m[col]
+        for r in range(col + 1, n):
+            f = m[r][col] / m[col][col]
+            for cc in range(col, n + 1):
+                m[r][cc] -= f * m[col][cc]
+    x = [0.0] * n
+    for r in range(n - 1, -1, -1):
+        x[r] = (m[r][n] - sum(m[r][cc] * x[cc] for cc in range(r + 1, n))) / m[r][r]
+    return x
+
+
+def _offsets(points, centre, axes):
+    (uc, vc), (a, b) = centre, axes
+    mean_r = (a + b) / 2
+    return [(math.hypot((p[0] - uc) / a, (p[1] - vc) / b) - 1) * mean_r for p in points]
+
+
+def measure_circle(sheet, box_px, diameter_mm=None, edge="center", label="circle"):
+    """Fit the rim of a drawn circle: centre, centre-line semi-axes (u, v), line thickness.
+
+    Starts from the outermost dark pixel of each row and column (the rim's outside, so
+    spokes and hubs inside don't count), then refits on dark pixels near that ellipse.
+    """
+    sheet, box, t, dark = _dark_pixels(sheet, box_px)
+    rows, cols = {}, {}
+    for p in dark:
+        lo, hi = rows.get(p[1], (p, p))
+        rows[p[1]] = (min(lo, p), max(hi, p))
+        lo, hi = cols.get(p[0], (p, p, ))
+        cols[p[0]] = (min(lo, p, key=lambda q: q[1]), max(hi, p, key=lambda q: q[1]))
+    outer = [q for pair in rows.values() for q in pair] + [q for pair in cols.values()
+                                                            for q in pair]
+    centre, axes = _fit_ellipse(outer)
+    band = max(3.0, 0.08 * (axes[0] + axes[1]) / 2)
+    pts = dark
+    for _ in range(4):
+        offs = _offsets(dark, centre, axes)
+        pts = [p for p, o in zip(dark, offs) if -2 * band <= o <= band]
+        if len(pts) < MIN_PIXELS:
+            raise MeasureError("no_circle", f"box {box_px}: no circle found")
+        centre, axes = _fit_ellipse(pts)
+        perimeter = math.pi * (axes[0] + axes[1])
+        thickness = len(pts) / perimeter
+        band = max(2.0, 1.5 * thickness)
+        # keep the band centred on the line from now on
+        offs = _offsets(dark, centre, axes)
+        pts = [p for p, o in zip(dark, offs) if abs(o) <= band]
+        centre, axes = _fit_ellipse(pts)
+    offs = _offsets(pts, centre, axes)
+    thickness = len(pts) / (math.pi * (axes[0] + axes[1]))
+    rms = math.sqrt(sum(o * o for o in offs) / len(offs))
+    outer_axes = [axes[0] + thickness / 2, axes[1] + thickness / 2]
+    out = {
+        "sheet": str(sheet),
+        "box_px": box,
+        "centre_px": list(centre),
+        "semi_axes_px": list(axes),
+        "outer_semi_axes_px": outer_axes,
+        "thickness_px": thickness,
+        "rms_offset_px": rms,
+        "rim_px": len(pts),
+        "dark_px": len(dark),
+        "threshold": t,
+        "flags": [],
+    }
+    if rms > thickness:
+        out["flags"].append("rim pixels spread wider than one line; check the box")
+    if diameter_mm is not None:
+        if edge not in ("center", "outer"):
+            raise MeasureError("bad_edge", f"edge must be center or outer, not {edge!r}")
+        a, b = outer_axes if edge == "outer" else axes
+        uc, vc = centre
+        out["edge"] = edge
+        out["references"] = [
+            {"label": f"{label} (u diameter)", "expected_mm": diameter_mm,
+             "p0_px": [uc - a, vc], "p1_px": [uc + a, vc]},
+            {"label": f"{label} (v diameter)", "expected_mm": diameter_mm,
+             "p0_px": [uc, vc - b], "p1_px": [uc, vc + b]},
+        ]
+    return out

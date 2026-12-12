@@ -53,7 +53,29 @@ def build_parser():
     ml = sub.add_parser("measure-line", help="endpoints, angle and skew of a drawn straight line")
     ml.add_argument("sheet", help="sheet image (PNG/JPEG)")
     ml.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px round the line")
+    mc = sub.add_parser("measure-circle", help="centre and semi-axes of a drawn circle's rim")
+    mc.add_argument("sheet", help="sheet image (PNG/JPEG)")
+    mc.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px round the circle")
+    mc.add_argument("--diameter-mm", type=float, help="stated diameter: adds 2 references")
+    mc.add_argument("--edge", default="center", choices=["center", "outer"],
+                    help="which edge of the rim the stated diameter is to")
+    mc.add_argument("--label", default="circle", help="reference label")
     return parser
+
+
+def _measure_circle(args):
+    from balsa_vectorize.measure import MeasureError, measure_circle
+
+    try:
+        _emit(measure_circle(args.sheet, _floats(args.box, 4, "box"),
+                             diameter_mm=args.diameter_mm, edge=args.edge, label=args.label))
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    except MeasureError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
 
 
 def _measure_line(args):
@@ -163,6 +185,8 @@ def main(argv=None):
         return 0
     if args.command == "synth-rib":
         return _synth_rib(args)
+    if args.command == "measure-circle":
+        return _measure_circle(args)
     if args.command == "measure-line":
         return _measure_line(args)
     if args.command == "crop":
