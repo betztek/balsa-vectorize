@@ -21,6 +21,7 @@ swaps) depend on this.
   plan.yaml            # source sheets, calibration, materials, stock list
   parts/<part-id>.json # one file per distinct part
   assembly.yaml        # where parts sit relative to each other (later phase)
+  truth.yaml           # synthetic plans only: degradation parameters, seed, break points
   out/                 # generated SVG/DXF, nested sheets
 ```
 
@@ -29,8 +30,11 @@ swaps) depend on this.
 - `id`, `title`, `designer`, `source` (where the scan came from), `license`
 - `sheets`: list of `{id, file, dpi, line_mm?, calibration}`. `file` is relative to the
   plan directory. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
-  `{mm_per_px: [x, y], rotation_deg, references}`, `references` being the reference
-  dimensions it was fitted to, each `{label, expected_mm, measured_px}`.
+  `{mm_per_px: [x, y], rotation_deg, skew_deg, references}`, `references` being the
+  reference dimensions it was fitted to, each `{label, expected_mm, measured_px}`.
+  The paper's distortion, in paper mm (X right, Y down), is M = R(rotation) · K(skew) ·
+  S(1/(k·mm_per_px)), k = dpi / 25.4: R(a) = [[cos a, sin a], [−sin a, cos a]] (positive
+  = counterclockwise on screen), K(s) = [[1, tan s], [0, 1]], S = per-axis scale.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
 - `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch

@@ -1,20 +1,55 @@
 """Render part outlines to a sheet image, the way a plan drawing shows them."""
 
-from PIL import Image, ImageDraw
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
 MM_PER_IN = 25.4
 LINE_MM = 0.3  # drawn line width (assumed typical plan pen width)
 SUPERSAMPLE = 4  # draw at 4x, then area-average down: anti-aliased edges
 
 
-def render_polylines(polylines, size, dpi, mm_to_px):
-    """Closed polylines in part mm -> greyscale image. mm_to_px maps a point to sheet px."""
+def _big(points_px):
+    # Pillow puts integer coordinates at pixel centres; ours are at pixel corners.
     k = SUPERSAMPLE
-    big = Image.new("L", (size[0] * k, size[1] * k), 255)
+    return [(u * k - 0.5, v * k - 0.5) for u, v in points_px]
+
+
+def render_sheet(size, dpi, strokes, hatch=(), hatch_line_mm=0.15, tone=None, rng=None):
+    """Draw a sheet. All coordinates are sheet px.
+
+    strokes: [(points, closed)] drawn at LINE_MM. hatch: [(polygon, lines)], lines drawn at
+    hatch_line_mm and kept only inside polygon. tone: {paper, ink, gradient, noise, blur_px}.
+    """
+    k = SUPERSAMPLE
+    big_size = (size[0] * k, size[1] * k)
+    big = Image.new("L", big_size, 255)
+    px_per_mm = dpi / MM_PER_IN
+    for polygon, lines in hatch:
+        layer = Image.new("L", big_size, 255)
+        draw = ImageDraw.Draw(layer)
+        width = max(1, round(hatch_line_mm * px_per_mm * k))
+        for line in lines:
+            draw.line(_big(line), fill=0, width=width)
+        mask = Image.new("L", big_size, 0)
+        ImageDraw.Draw(mask).polygon(_big(polygon), fill=255)
+        big = Image.composite(layer, big, mask)
     draw = ImageDraw.Draw(big)
-    width = max(1, round(LINE_MM * dpi / MM_PER_IN * k))
-    for pts in polylines:
-        # Pillow puts integer coordinates at pixel centres; ours are at pixel corners.
-        xy = [(u * k - 0.5, v * k - 0.5) for u, v in map(mm_to_px, pts + pts[:1])]
+    width = max(1, round(LINE_MM * px_per_mm * k))
+    for pts, closed in strokes:
+        pts = [tuple(p) for p in pts]
+        xy = _big(pts + pts[:1] if closed else pts)
+        if len(xy) == 1:
+            xy = xy * 2
         draw.line(xy, fill=0, width=width, joint="curve")
-    return big.resize(size, Image.BOX)
+    image = big.resize(size, Image.BOX)
+    if tone is None:
+        return image
+    if tone.get("blur_px"):
+        image = image.filter(ImageFilter.GaussianBlur(tone["blur_px"]))
+    r = np.asarray(image, dtype=float) / 255.0
+    u = (np.arange(size[0]) + 0.5) / size[0] - 0.5
+    paper = tone["paper"] + tone.get("gradient", 0.0) * u[None, :]
+    out = tone["ink"] + (paper - tone["ink"]) * r
+    if tone.get("noise"):
+        out = out + rng.normal(0.0, tone["noise"], out.shape)
+    return Image.fromarray(np.clip(np.rint(out), 0, 255).astype(np.uint8))

@@ -66,3 +66,28 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   positions along edges don't line up. Width error catches the costly mistake: a notch
   mated to the wrong spar size.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Degraded synthetic sheets: how to keep ground truth exact?
+
+- Decision: paper distortion (per-axis shrink, skew, rotation) is one affine map applied to
+  the whole sheet, margins included, as real paper shrinks. Its exact inverse is the part's
+  `provenance.transform`, and plan.yaml's calibration states the true scale, rotation and
+  skew (`skew_deg` added to the model). Drawing faults (wobble, breaks, hatching) and scan
+  effects (paper tone, gradient, noise, blur) change only pixels. Break locations go in
+  `truth.yaml`, with the seed and every parameter.
+- Why: a calibration or tracing tool is scored against plan.yaml and the part file, so
+  both must be the true answer. Skew is needed because sheet-fed scanners shear (assumed);
+  the model had only scale and rotation.
+- Order: M = R · K · S, positive rotation counterclockwise on screen. Arbitrary but fixed,
+  and written in part-model.md.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 The `old-print` preset's numbers
+
+- Decision: shrink 1.5% × 0.8%, skew 0.15°, rotation 0.4°, wobble 0.08 mm (0.003"),
+  6 breaks of 0.8 mm (0.03"), 45° hatching every 2 mm (0.08"), paper grey 232 with a
+  12-level gradient, ink grey 35, noise σ 6, blur 0.8 px at 300 dpi.
+- Why: shrink in STATUS's 1–2% range; the rest are guesses at a worn blueprint copy, all
+  assumed. Replace with values measured on the Phase 1 Outerzone scans once those exist.
+  Hatching inside a rib is harsher than most plans draw; it is there to stress the tracer.
+- Status: Claude, owner review pending.

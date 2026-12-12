@@ -29,6 +29,10 @@ def build_parser():
     synth = sub.add_parser("synth-rib", help="write synthetic rib R1: plan.yaml, sheet PNG, part")
     synth.add_argument("--out", required=True, help="plan directory to write")
     synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
+    synth.add_argument(
+        "--preset", default="clean", choices=["clean", "old-print"], help="degradation"
+    )
+    synth.add_argument("--seed", type=int, default=0, help="random seed (default 0)")
     cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
@@ -59,16 +63,18 @@ def _compare(args):
 def _synth_rib(args):
     from pathlib import Path
 
+    from balsa_vectorize.degrade import Degrade
     from balsa_vectorize.synth import write_rib_plan
 
     out = Path(args.out)
-    paths = write_rib_plan(out, dpi=args.dpi)
+    paths = write_rib_plan(out, dpi=args.dpi, degrade=Degrade.preset(args.preset), seed=args.seed)
     _emit(
         {
             "dpi": args.dpi,
             "plan": str(paths["plan"].relative_to(out)),
             "sheet": str(paths["sheet"].relative_to(out)),
             "parts": [str(p.relative_to(out)) for p in paths["parts"]],
+            "truth": str(paths["truth"].relative_to(out)),
         }
     )
     return 0
