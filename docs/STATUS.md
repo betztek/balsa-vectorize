@@ -12,7 +12,8 @@ No vectorizing code yet.
 
 1. Synthetic plan generator (first item under Next): one rib with known outline and two
    spar notches, rendered to a PNG at a stated dpi; ground truth as a part file. Test first.
-2. Contour error metric against that ground truth.
+2. Printable marker sheets (AprilTag 36h11) and a ChArUco target as PDFs, so the owner can
+   build the capture board (`docs/DESIGN.md` → Capture).
 
 ## Next
 
@@ -21,6 +22,11 @@ No vectorizing code yet.
       tone). Output: image + ground-truth part files. This is the public test suite.
 - [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
       and ground truth) and a notch-width check.
+- [ ] Capture: printable marker sheets and ChArUco target (PDF).
+- [ ] Capture: synthetic phone-tile simulator (distortion, perspective, lighting, noise,
+      waviness) for stitch tests.
+- [ ] Capture: lens calibration, board survey, marker-anchored stitch, clean-up, QA report
+      with residuals in mm (`docs/DESIGN.md` → Capture).
 - [ ] Calibration tool: fit per-axis scale from reference dimensions.
 - [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
@@ -38,6 +44,10 @@ No vectorizing code yet.
 
 ## Owner
 
+- [ ] Build the capture rig once Claude has made the marker PDFs: flat board ~4" (100 mm)
+      bigger than your largest plan each side, markers printed matte and spray-glued around
+      the border, a cover sheet (poster-frame glass or ⅛" (3 mm) acrylic), two side lights,
+      an overhead phone mount or rail. Details: `docs/DESIGN.md` → Capture.
 - [ ] Optional, when installs get slow: ask a Claude Code session to set the cloud
       environment's setup script to run `scripts/setup.sh`, and record whether it worked
       in CLAUDE.md → Environment quirks.

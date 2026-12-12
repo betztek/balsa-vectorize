@@ -27,16 +27,81 @@ output so they run in cloud sessions with no GUI.
 Plans that are already vector PDFs (redrawn plans, all Flite Test plans) take a fast path:
 extract the paths, don't trace.
 
-## Capture
+## Capture: phone first (owner, 2026-12-11)
 
-- Default: a print shop's roll-feed wide-format scanner, 300–400 dpi grayscale, about
-  $2/sheet (2026). Expected geometric error ~0.1% (estimate).
-- Phone photos are good enough for reading a plan, not for cut geometry (0.5–1%+).
-- DIY option for fragile plans: a camera on the planned CNC knife cutter's gantry over
-  its vacuum table, with a calibration target.
-- The paper itself is distorted: blueline prints and magazine pull-outs shrink 1–2%,
-  differently per axis (estimate). Calibration fits X and Y scale separately to dimensions
-  the plan states (span, grid, stock callouts). Outerzone warns its scans may be mis-scaled.
+Most plans will be photographed with a phone, not scanned (owner). Small plans (up to
+11 × 17", 280 × 430 mm) fit in one photo; bigger ones are shot as overlapping tiles and
+stitched. A print-shop roll scan stays the accuracy reference for testing the phone
+pipeline, not the normal route.
+
+### Why naive stitching isn't enough
+
+Panorama-style stitching chains tile to tile, so small errors add up across a 36" (914 mm)
+sheet and nobody can see it. Every tile is instead placed in one fixed coordinate frame set
+by markers on a board, and the whole set is solved at once (bundle adjustment). Error then
+stays bounded instead of growing with each tile, and the residuals are measurable.
+
+### The rig
+
+- **Marker board**: a flat board (MDF or plywood, ¾" (19 mm)) about 4" (100 mm) bigger
+  than the largest plan on each side. AprilTag 36h11 markers about 1¼" (32 mm), every
+  4" (100 mm) around the border, printed on matte paper and spray-glued. Each edge tile
+  then sees 2–3 markers; the overview photo sees all of them.
+- **Survey once**: about 20 overlapping photos of the empty board from varied angles;
+  bundle adjustment solves each marker's position. Saved as the board's calibration.
+  Exact placement when gluing doesn't matter, rigidity does. Each capture re-checks the
+  survey from its own residuals and flags drift.
+- **Flatten**: a clear cover sheet (glass or acrylic, ⅛" (3 mm), e.g. a poster frame's
+  glazing) over plan and markers together, so both sit at the same depth. Creases and curl
+  are the biggest error source without it.
+- **Glare**: two lights at about 45° from opposite sides, outside the mirror angle. If the
+  cover still reflects: cross-polarize (linear polarizer film on the lights, polarizer on
+  the phone, turned 90°).
+- **Stand**: an overhead phone mount, or a straight rail bridging the board on two blocks
+  that the phone clamp slides along. Roughly square to the board is enough; markers
+  correct the rest. Later the CNC knife cutter's gantry can carry the phone.
+
+### Phone settings (Galaxy S26 Ultra, main camera)
+
+- Main 1× camera in its 50 MP mode (8160 × 6120 px). The 200 MP mode leans on heavier
+  multi-frame processing for little real gain; use it only if tests show it helps.
+- Pro mode: focus locked once per session, low ISO, fixed white balance. Scene optimizer
+  and AI enhancement off; they invent detail. No "document scan" mode: it warps the image.
+- Timer or Bluetooth shutter, so pressing the button doesn't tilt the phone.
+- Tiles about 20 × 15" (500 × 380 mm) each, so about 400 px/in (0.06 mm/px) on paper,
+  30% overlap. A 24 × 36" plan is about 9 tiles, plus one overview photo of the whole board.
+
+### Software (capture tools)
+
+1. Lens calibration: ChArUco target, 15–25 photos per phone and mode. Refined during each
+   capture's bundle adjustment.
+2. Board survey (above).
+3. Stitch: undistort each tile, detect markers, match features in overlaps, solve all tile
+   poses at once anchored to the surveyed markers, then composite each pixel from the tile
+   where it sits nearest the centre (no blending, which ghosts thin lines).
+4. Clean-up: flatten lighting and paper tone to a clean grayscale; keep the original too.
+5. QA report Claude reads before anything else: marker residuals and disagreement at each
+   seam, in mm, with a heat map. Over the limit (proposed 0.15 mm) the capture fails
+   closed and names the tiles to reshoot.
+
+Expected result with the cover sheet: 0.1–0.3 mm (0.004–0.012") across a 24 × 36" plan
+(estimate, about 60% confident). Without it, creases can add 0.5 mm (0.02") or more locally.
+
+### Testing it
+
+- Synthetic: render a known sheet, simulate phone tiles (lens distortion, perspective,
+  lighting gradient, noise, paper waviness), run the pipeline, compare with the known
+  geometry. Runs in CI.
+- Physical: a laser-engraved grid of known coordinates, photographed on the rig. Laser
+  positional accuracy is assumed until checked against a steel rule.
+- Reference: one plan both phone-captured and print-shop scanned, to measure the real error.
+
+### Plan distortion still applies
+
+The paper itself is distorted: blueline prints and magazine pull-outs shrink 1–2%,
+differently per axis (estimate). After capture, calibration fits X and Y scale separately to
+dimensions the plan states (span, grid, stock callouts). Outerzone warns its scans may be
+mis-scaled too.
 
 ## Verification loop
 
