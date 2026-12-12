@@ -72,7 +72,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
-- 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos
-  (CLAUDE.md → Environment quirks).
+- 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos; proven
+  on a fresh project-thread container (CLAUDE.md → Environment quirks).
 - 2026-12-11 Design rationale written to `docs/DESIGN.md`.
 - 2026-12-11 Repo created, MIT license, Claude GitHub App installed, branch auto-delete on (owner).
