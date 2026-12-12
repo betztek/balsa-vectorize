@@ -39,7 +39,30 @@ def build_parser():
     paths = sub.add_parser("pdf-paths", help="a page's vector paths in page mm")
     paths.add_argument("pdf")
     paths.add_argument("--page", type=int, required=True, help="page number, from 1")
+    cal = sub.add_parser("calibrate", help="fit per-axis mm per px from reference dimensions")
+    cal.add_argument("references", help='JSON file: {"references": [...], "rotation_deg"?}')
+    cal.add_argument("--rotation-deg", type=float, help="sheet skew; overrides the file")
     return parser
+
+
+def _calibrate(args):
+    from pathlib import Path
+
+    from balsa_vectorize.calibrate import CalibrationError, fit
+
+    path = Path(args.references)
+    if not path.is_file():
+        _emit({"error": {"code": "not_found", "message": f"no such file: {path}"}})
+        return 1
+    data = json.loads(path.read_text())
+    rotation = args.rotation_deg if args.rotation_deg is not None else data.get(
+        "rotation_deg", 0.0)
+    try:
+        _emit(fit(data["references"], rotation_deg=rotation))
+    except CalibrationError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
 
 
 def _pdf(args):
@@ -84,6 +107,8 @@ def main(argv=None):
         return 0
     if args.command == "synth-rib":
         return _synth_rib(args)
+    if args.command == "calibrate":
+        return _calibrate(args)
     if args.command in ("pdf-inventory", "pdf-extract", "pdf-paths"):
         return _pdf(args)
     parser.print_help(sys.stderr)

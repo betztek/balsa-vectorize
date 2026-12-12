@@ -33,7 +33,7 @@ swaps) depend on this.
   extract the image at native resolution on demand, so no derived copy is committed.
   `kind`: `scan` (default) or `vector`; a vector sheet has no pixels and works in page mm. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
   `{mm_per_px: [x, y], rotation_deg, references}`, `references` being the reference
-  dimensions it was fitted to, each `{label, expected_mm, measured_px}`.
+  dimensions it was fitted to, each `{label, expected_mm, p0_px, p1_px}` (Calibration).
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
 - `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch
@@ -107,6 +107,16 @@ Pixel coordinates are continuous, origin at the top-left corner of the top-left 
 right, y down; pixel (i, j) covers [i, i+1) × [j, j+1). `provenance.transform` maps sheet
 px to part mm as a 2×3 affine matrix `[[a, b, c], [d, e, f]]`: x = a·u + b·v + c,
 y = d·u + e·v + f.
+
+## Calibration
+
+Paper shrinks differently along each axis, so scale is fitted per axis: a px vector on the
+sheet maps to paper mm as mm = diag(sx, sy) · R(−rotation_deg) · px, with `mm_per_px` =
+[sx, sy]. `rotation_deg` is the sheet's skew (positive turns the paper's x axis toward +v).
+Each reference gives two sheet points from a measuring tool and the length the plan states.
+`bv calibrate` fits sx, sy by least squares on relative error and reports each reference's
+residual in mm. References that all run along one axis can't separate sx and sy: the fit
+falls back to one scale and flags it.
 
 ## Vector sheets
 

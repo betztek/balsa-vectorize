@@ -12,7 +12,7 @@ outline segments and notches added 2026-12-12). Synthetic generator renders one 
 ## Next session
 
 1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
-2. Calibration tool, then crop tool (below).
+2. Crop tool, then measuring tools for calibration references (below).
 
 ## Next
 
@@ -29,7 +29,11 @@ fits (owner, 2026-12-11). Order:
       dpi per image axis), `bv pdf-extract` (native resolution, px → page mm transform),
       `bv pdf-paths` (vector paths in page mm with colour). PyMuPDF (docs/DECISIONS.md).
       Run on both balsa-plans PDFs: Caudron 200 dpi scan, L-29 vector.
-- [ ] Calibration tool: fit per-axis scale from reference dimensions.
+- [x] Calibration fit (2026-12-12): `bv calibrate` fits per-axis mm per px from reference
+      endpoints, removes a stated skew, reports residuals; one-axis references fall back to
+      one scale, flagged.
+- [ ] Measuring tools for calibration input: snap a reference's endpoints to the drawn line
+      (scan) or path (vector); estimate sheet skew from long straight lines.
 - [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
 - [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.

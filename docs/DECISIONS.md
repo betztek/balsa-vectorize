@@ -40,3 +40,24 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Why: crop and trace then work the same on scan and vector sheets: only the unit changes.
   Points with y up would need a second code path and invite sign errors.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Calibration: how references are stored and fitted
+
+- Options for a reference: (A) one measured length in px, as the part model first said;
+  (B) its two endpoints in sheet px.
+- Decision: B, `{label, expected_mm, p0_px, p1_px}`. Fit sx², sy² by least squares on
+  relative error; report each reference's residual in mm.
+- Why: a bare px length can't tell which axis it runs along, so it can't separate the two
+  scales, and paper shrinks 1–2% differently per axis (DESIGN.md). Relative error lets a
+  30" (762 mm) span and a 4" (102 mm) depth count equally.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 Calibration with references along one axis only
+
+- Options: (A) error; (B) fall back to one shared scale and flag it.
+- Decision: B. One scale when the references' directions spread under about 45°
+  (`MIN_DIRECTION_SPREAD`), with an `isotropic` flag in the output.
+- Why: many plans state only a span. A flagged single scale still gets work going and the
+  flag reminds the reviewer that y may be off by the paper's extra shrink (about 1%,
+  estimate). The flag goes into plan.yaml with the calibration, so it isn't lost.
+- Status: Claude, owner review pending.
