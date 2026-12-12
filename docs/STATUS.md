@@ -8,6 +8,12 @@ Repo set up (PR #1 merged): package skeleton, `bv` command line with `--version`
 model draft in `.claude/rules/part-model.md` (proposed, owner review pending).
 No vectorizing code yet.
 
+## Next session
+
+1. Synthetic plan generator (first item under Next): one rib with known outline and two
+   spar notches, rendered to a PNG at a stated dpi; ground truth as a part file. Test first.
+2. Contour error metric against that ground truth.
+
 ## Next
 
 - [ ] Phase 0: synthetic plan generator. Draws ribs/formers with known geometry, then
