@@ -2,6 +2,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 from balsa_vectorize import __version__
 
 
@@ -105,3 +107,20 @@ def test_trace_fit_with_plan_finds_notches(tmp_path):
     (o,) = json.loads(result.stdout)["outlines"]
     assert [n["mates"] for n in o["notches"]] == ["spruce-1-8-sq", "spruce-1-8-sq"]
     assert o["flags"] == []
+
+
+def test_trace_fit_gives_holes_in_mm(tmp_path):
+    assert run_cli("synth-sheet", "--out", str(tmp_path)).returncode == 0
+    f1 = json.loads((tmp_path / "parts" / "f1.json").read_text())
+    result = run_cli(
+        "trace",
+        str(tmp_path / "sheets" / "sheet1.png"),
+        "--fit",
+        "--transform",
+        json.dumps(f1["provenance"]["transform"]),
+    )
+    assert result.returncode == 0, result.stderr
+    holes = [h for o in json.loads(result.stdout)["outlines"] for h in o["holes"]]
+    (h,) = holes  # F1's lightening hole; R1 has none
+    assert h["centre"] == pytest.approx([0.0, 22.0], abs=0.05)
+    assert h["diameter_mm"] == pytest.approx(20.0, abs=0.05)

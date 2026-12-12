@@ -58,8 +58,9 @@ Feature types (start small, add when a real plan needs one):
 
 - `notch`: on an outline edge; `mates` (material or part id), `edge`, `position_mm`,
   `depth_mm` (below). Width is computed: mated thickness + fit. Never stored as a number.
-- `hole`: `centre` [x, y], `diameter_mm`, `purpose` (lightening, dowel, wire). Circular
-  only for now; a shaped hole gets an `outline` when a plan needs one.
+- `hole`: `centre` [x, y], `diameter_mm`, `purpose` (lightening, dowel, wire, or `null`
+  when the plan doesn't say; a traced hole starts `null`). Circular only for now; a
+  shaped hole gets an `outline` when a plan needs one.
 - `slot`: internal through-slot; `mates`, length.
 - `mark`: engrave-only line or text (rib position, part label).
 

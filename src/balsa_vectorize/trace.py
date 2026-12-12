@@ -11,6 +11,10 @@
    width. The width is the ink mass in a band along the outline over the band's length,
    from grey levels, so it isn't quantized to whole pixels.
 
+5. Holes: a paper region inside a part that doesn't touch the outline stroke and is
+   wider than MIN_HOLE_MM across. Its stroke's centreline is the level set of
+   distance-from-the-hole at half the stroke width, refined like the outline.
+
 Corners come out rounded by about half the stroke width; segment fitting restores them.
 """
 
@@ -22,6 +26,7 @@ BRIDGE_MM = 1.2  # longest gap bridged (assumed; old-print breaks are 0.8 mm bef
 COS_AHEAD = np.cos(np.radians(35))  # a bridge continues the line within 35 degrees
 MIN_SPECK_MM2 = 0.05  # ink blobs smaller than this are noise
 MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed)
+MIN_HOLE_MM = 2.0  # narrower paper regions are hatching gaps, not holes (assumed)
 MM_PER_IN = 25.4
 ZOOM = 4  # sub-pixel refinement of each part's outline
 
@@ -165,9 +170,49 @@ def _refined_distance(grey, region, ink, bridged, threshold):
     return ndimage.distance_transform_edt(inside) / z
 
 
+def _to_sheet(contour, r0, c0):
+    """find_contours (row, col) at ZOOM sub-pixel centres -> sheet px (corner origin),
+    thinned to 0.05 px, open (no repeated first point)."""
+    contour = measure.approximate_polygon(contour, tolerance=0.05 * ZOOM)
+    uv = np.stack(
+        [(contour[:, 1] + 0.5) / ZOOM + c0 - 1, (contour[:, 0] + 0.5) / ZOOM + r0 - 1], axis=1
+    )
+    return uv[:-1] if np.allclose(uv[0], uv[-1]) else uv
+
+
+def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
+    """Centreline loops of the holes in one part's crop, sheet px."""
+    paper = reg & ~ink
+    labels, n = ndimage.label(paper)
+    z = ZOOM
+    block = np.ones((z, z), dtype=bool)
+    g = None
+    loops = []
+    for k in range(1, n + 1):
+        hole = labels == k
+        if dist_out[hole].min() <= width + 1.5:  # touches the outline stroke: part body
+            continue
+        if 2 * ndimage.distance_transform_edt(hole).max() < MIN_HOLE_MM * px_per_mm:
+            continue
+        if g is None:
+            g = ndimage.zoom(grey, z, order=1, grid_mode=True, mode="nearest")
+            bridges_z = np.kron(ndimage.binary_dilation(ink & ~raw) & reg, block)
+        # The hole's paper at the finer scale, within a pixel or two of the 1x region.
+        white = (g >= threshold) & ~bridges_z & np.kron(ndimage.binary_dilation(hole, iterations=2), block)
+        core = np.kron(ndimage.binary_erosion(hole, iterations=2), block)
+        lab, _ = ndimage.label(white | core)
+        keep = np.unique(lab[core])
+        fine = np.isin(lab, keep[keep > 0])
+        d = ndimage.distance_transform_edt(~fine) / z
+        contours = measure.find_contours(d, width / 2 + 0.5 / z)
+        if contours:
+            loops.append(_to_sheet(max(contours, key=len), r0, c0).tolist())
+    return loops
+
+
 def trace_sheet(image, dpi=300):
     """Outlines of the parts on a sheet: [{"outline_px": [[u, v], ...], "stroke_px": w,
-    "bridges_px": [[[u0, v0], [u1, v1]], ...]}], in sheet px."""
+    "bridges_px": [[[u0, v0], [u1, v1]], ...], "holes_px": [[[u, v], ...], ...]}], in sheet px."""
     raw, threshold = ink_mask(image, dpi)
     ink, bridges = bridge_gaps(raw, dpi)
     outside = outside_mask(ink)
@@ -198,14 +243,19 @@ def trace_sheet(image, dpi=300):
         )
         # EDT measures to sub-pixel centres: + half a sub-pixel.
         contours = measure.find_contours(fine, width / 2 + 0.5 / ZOOM)
-        # Thin the dense sub-pixel contour; 0.05 px keeps its precision.
-        contour = measure.approximate_polygon(max(contours, key=len), tolerance=0.05 * ZOOM)
-        # find_contours: (row, col) at sub-pixel centres -> sheet px (corner origin).
-        uv = np.stack(
-            [(contour[:, 1] + 0.5) / ZOOM + c0 - 1, (contour[:, 0] + 0.5) / ZOOM + r0 - 1], axis=1
+        uv = _to_sheet(max(contours, key=len), r0, c0)
+        holes = _holes(
+            np.pad(np.asarray(image, dtype=float)[crop], 1, mode="constant", constant_values=255),
+            reg,
+            np.pad(ink[crop], 1),
+            np.pad(raw[crop], 1),
+            dist_out,
+            width,
+            threshold,
+            px_per_mm,
+            r0,
+            c0,
         )
-        if np.allclose(uv[0], uv[-1]):
-            uv = uv[:-1]
         # Bridged breaks: where the outline is drawn by us, not by the plan. (row, col) of
         # pixel centres -> sheet px.
         mine = [
@@ -213,5 +263,12 @@ def trace_sheet(image, dpi=300):
             for pair in bridges
             if region[tuple((np.asarray(pair[0]) + np.asarray(pair[1])) // 2)]
         ]
-        out.append({"outline_px": uv.tolist(), "stroke_px": float(width), "bridges_px": mine})
+        out.append(
+            {
+                "outline_px": uv.tolist(),
+                "stroke_px": float(width),
+                "bridges_px": mine,
+                "holes_px": holes,
+            }
+        )
     return out

@@ -13,11 +13,8 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 
 ## Next session
 
-1. Holes in the tracer (lightening holes inside a part).
-2. Try the tracer on real crops from balsa-plans PR 9 (Caudron formers, L-29 ribs).
-3. Noise-adaptive fit tolerance, so worn straight lines come out as one line.
-2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
-   native dpi); extract the scan at native resolution without re-rendering.
+1. Try the tracer on real crops from balsa-plans PR 9 (Caudron formers, L-29 ribs).
+2. Noise-adaptive fit tolerance, so worn straight lines come out as one line.
 
 ## Next
 
@@ -44,7 +41,8 @@ fits (owner, 2026-12-11). Order:
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
       Done for outer outlines (2026-12-12): sheet image → centreline per part (sub-pixel,
       breaks bridged) → lines/arcs/cubics in mm with sharp corners (`bv trace --fit`).
-      Synthetic: clean ≤ 0.1 mm, old-print ≤ 0.25 mm. Next: holes; real plans.
+      Synthetic: clean ≤ 0.1 mm, old-print ≤ 0.25 mm. Circular holes (2026-12-12):
+      centre and diameter within 0.05 mm clean, 0.15 mm old-print. Next: real plans.
 - [x] Notch detector (2026-12-12): fitted outline → un-notched outline + `notch` features,
       matched to materials (`across` too); unmatched widths flagged. `bv trace --plan`.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
@@ -85,6 +83,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Holes in the tracer (circle fit; non-circles flagged).
 - 2026-12-12 Notch detector.
 - 2026-12-12 Segment fitting, sub-pixel tracing, exact synthetic renderer.
 - 2026-12-12 Trace v0 (raw centreline outlines), scipy + scikit-image.

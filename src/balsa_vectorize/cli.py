@@ -87,6 +87,7 @@ def _trace(args):
     outlines = trace_sheet(np.asarray(image.convert("L")), dpi=dpi)
     if args.fit:
         from balsa_vectorize.fit import fit_outline
+        from balsa_vectorize.holes import fit_hole
 
         if not args.transform:
             _emit({"error": {"code": "bad_arguments", "message": "--fit needs --transform"}})
@@ -104,6 +105,9 @@ def _trace(args):
         for o in outlines:
             untrusted = [q for b in o["bridges_px"] for q in to_mm(b)]
             o["outline"] = fit_outline(to_mm(o["outline_px"]), untrusted=untrusted)
+            fitted = [fit_hole(to_mm(h)) for h in o["holes_px"]]
+            o["holes"] = [h for h in fitted if h["type"] == "hole"]
+            hole_flags = [h["message"] for h in fitted if h["type"] == "flag"]
             if plan is not None:
                 from balsa_vectorize.notch import detect_notches
 
@@ -113,6 +117,7 @@ def _trace(args):
                     found["notches"],
                     found["flags"],
                 )
+            o["flags"] = o.get("flags", []) + hole_flags
     _emit({"dpi": dpi, "outlines": outlines})
     return 0
 

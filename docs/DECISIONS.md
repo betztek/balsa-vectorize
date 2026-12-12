@@ -189,3 +189,21 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   can see what was measured and decide; it never reaches a cut file unresolved.
 - Ties go to `thickness`. Notches on curves aren't detected (part-model: line edges only).
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Holes in the tracer
+
+- Question: which enclosed paper regions inside a part are holes? Decision: a region that
+  doesn't touch the outline stroke and is at least 2 mm (0.08") across. The part's body
+  touches the outline; hatching gaps (2 mm (0.08") spacing on the synthetic sheets) are
+  narrower or touch it too. Assumed; a real plan with dense cross-hatching around a small
+  hole could break it.
+- Its stroke's centreline is found like the outline's (sub-pixel, same stroke width), then
+  fitted as a circle (least squares). A loop more than 0.2 mm (0.008") off its circle is
+  not called a hole: it becomes a flag ("not a circle"), since the model has no shaped
+  holes yet.
+- `purpose` is `null` on traced holes: a drawing rarely says lightening vs dowel vs wire,
+  and guessing would hide the question. Part model updated.
+- Results: F1's Ø20 mm hole, clean: centre 0.0001 mm, diameter +0.002 mm; old-print
+  (seeds 1–4): centre ≤ 0.005 mm, diameter −0.04 mm. R1 (hatched): no false holes.
+  Mutation checks: dropping the outline-touch rule or the half-stroke offset fails the tests.
+- Status: Claude, owner review pending.
