@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from balsa_vectorize.part import notch_geometry
+from balsa_vectorize.part import holes, notch_geometry
 
 SAMPLE_MM = 0.05  # sample spacing along an outline
 MAX_PAIR_MM = 5.0  # a traced notch further than this from every truth notch is unpaired
@@ -50,10 +50,8 @@ def contour_error(traced, truth):
     return {"mean_mm": float(d.mean()), "max_mm": float(d.max())}
 
 
-def compare_notches(traced_part, truth_part, plan, max_pair_mm=MAX_PAIR_MM):
-    """Pair traced notches with truth notches by nearest mouth centre; report errors."""
-    traced = notch_geometry(traced_part, plan)
-    truth = notch_geometry(truth_part, plan)
+def _pair(traced, truth, max_pair_mm):
+    """Greedy nearest pairing by `centre`: [(i, j, distance)], unpaired traced, unpaired truth."""
     candidates = sorted(
         (math.dist(t["centre"], g["centre"]), i, j)
         for i, t in enumerate(traced)
@@ -65,9 +63,23 @@ def compare_notches(traced_part, truth_part, plan, max_pair_mm=MAX_PAIR_MM):
             continue
         used_t.add(i)
         used_g.add(j)
+        pairs.append((i, j, dist))
+    pairs.sort(key=lambda p: p[1])
+    extra = [t for i, t in enumerate(traced) if i not in used_t]
+    missing = [g for j, g in enumerate(truth) if j not in used_g]
+    return pairs, extra, missing
+
+
+def compare_notches(traced_part, truth_part, plan, max_pair_mm=MAX_PAIR_MM):
+    """Pair traced notches with truth notches by nearest mouth centre; report errors."""
+    traced = notch_geometry(traced_part, plan)
+    truth = notch_geometry(truth_part, plan)
+    pairs, extra, missing = _pair(traced, truth, max_pair_mm)
+    report = []
+    for i, j, dist in pairs:
         t, g = traced[i], truth[j]
         cos = max(-1.0, min(1.0, sum(a * b for a, b in zip(t["inward"], g["inward"]))))
-        pairs.append(
+        report.append(
             {
                 "truth": j,
                 "traced": i,
@@ -77,9 +89,20 @@ def compare_notches(traced_part, truth_part, plan, max_pair_mm=MAX_PAIR_MM):
                 "angle_error_deg": math.degrees(math.acos(cos)),
             }
         )
-    pairs.sort(key=lambda p: p["truth"])
-    return {
-        "pairs": pairs,
-        "missing": [g for j, g in enumerate(truth) if j not in used_g],
-        "extra": [t for i, t in enumerate(traced) if i not in used_t],
-    }
+    return {"pairs": report, "missing": missing, "extra": extra}
+
+
+def compare_holes(traced_part, truth_part, max_pair_mm=MAX_PAIR_MM):
+    """Pair circular holes by nearest centre; report centre distance and diameter error."""
+    traced, truth = holes(traced_part), holes(truth_part)
+    pairs, extra, missing = _pair(traced, truth, max_pair_mm)
+    report = [
+        {
+            "truth": j,
+            "traced": i,
+            "centre_mm": dist,
+            "diameter_error_mm": traced[i]["diameter_mm"] - truth[j]["diameter_mm"],
+        }
+        for i, j, dist in pairs
+    ]
+    return {"pairs": report, "missing": missing, "extra": extra}

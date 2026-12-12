@@ -26,13 +26,14 @@ def build_parser():
     parser = _JsonArgumentParser(prog="bv", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print version as JSON")
     sub = parser.add_subparsers(dest="command")
-    synth = sub.add_parser("synth-rib", help="write synthetic rib R1: plan.yaml, sheet PNG, part")
-    synth.add_argument("--out", required=True, help="plan directory to write")
-    synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
-    synth.add_argument(
-        "--preset", default="clean", choices=["clean", "old-print"], help="degradation"
-    )
-    synth.add_argument("--seed", type=int, default=0, help="random seed (default 0)")
+    for name, what in [("synth-rib", "rib R1"), ("synth-sheet", "rib R1 and former F1")]:
+        synth = sub.add_parser(name, help=f"write a synthetic plan with {what}")
+        synth.add_argument("--out", required=True, help="plan directory to write")
+        synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
+        synth.add_argument(
+            "--preset", default="clean", choices=["clean", "old-print"], help="degradation"
+        )
+        synth.add_argument("--seed", type=int, default=0, help="random seed (default 0)")
     cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
@@ -45,7 +46,7 @@ def _compare(args):
 
     import yaml
 
-    from balsa_vectorize.metrics import compare_notches, contour_error
+    from balsa_vectorize.metrics import compare_holes, compare_notches, contour_error
     from balsa_vectorize.part import outline_polyline
 
     plan = yaml.safe_load(Path(args.plan).read_text())
@@ -55,6 +56,7 @@ def _compare(args):
         {
             "contour": contour_error(outline_polyline(traced, plan), outline_polyline(truth, plan)),
             "notches": compare_notches(traced, truth, plan),
+            "holes": compare_holes(traced, truth),
         }
     )
     return 0
@@ -64,10 +66,11 @@ def _synth_rib(args):
     from pathlib import Path
 
     from balsa_vectorize.degrade import Degrade
-    from balsa_vectorize.synth import write_rib_plan
+    from balsa_vectorize.synth import write_rib_plan, write_sample_sheet
 
     out = Path(args.out)
-    paths = write_rib_plan(out, dpi=args.dpi, degrade=Degrade.preset(args.preset), seed=args.seed)
+    write = write_rib_plan if args.command == "synth-rib" else write_sample_sheet
+    paths = write(out, dpi=args.dpi, degrade=Degrade.preset(args.preset), seed=args.seed)
     _emit(
         {
             "dpi": args.dpi,
@@ -86,7 +89,7 @@ def main(argv=None):
     if args.version:
         _emit({"version": __version__})
         return 0
-    if args.command == "synth-rib":
+    if args.command in ("synth-rib", "synth-sheet"):
         return _synth_rib(args)
     if args.command == "compare":
         return _compare(args)

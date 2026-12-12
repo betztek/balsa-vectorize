@@ -17,21 +17,24 @@ def _big(points_px):
 def render_sheet(size, dpi, strokes, hatch=(), hatch_line_mm=0.15, tone=None, rng=None):
     """Draw a sheet. All coordinates are sheet px.
 
-    strokes: [(points, closed)] drawn at LINE_MM. hatch: [(polygon, lines)], lines drawn at
-    hatch_line_mm and kept only inside polygon. tone: {paper, ink, gradient, noise, blur_px}.
+    strokes: [(points, closed)] drawn at LINE_MM. hatch: [(polygon, holes, lines)], lines
+    drawn at hatch_line_mm and kept only inside polygon and outside its holes. tone: {paper, ink, gradient, noise, blur_px}.
     """
     k = SUPERSAMPLE
     big_size = (size[0] * k, size[1] * k)
     big = Image.new("L", big_size, 255)
     px_per_mm = dpi / MM_PER_IN
-    for polygon, lines in hatch:
+    for polygon, holes, lines in hatch:
         layer = Image.new("L", big_size, 255)
         draw = ImageDraw.Draw(layer)
         width = max(1, round(hatch_line_mm * px_per_mm * k))
         for line in lines:
             draw.line(_big(line), fill=0, width=width)
         mask = Image.new("L", big_size, 0)
-        ImageDraw.Draw(mask).polygon(_big(polygon), fill=255)
+        mask_draw = ImageDraw.Draw(mask)
+        mask_draw.polygon(_big(polygon), fill=255)
+        for hole in holes:
+            mask_draw.polygon(_big(hole), fill=0)
         big = Image.composite(layer, big, mask)
     draw = ImageDraw.Draw(big)
     width = max(1, round(LINE_MM * px_per_mm * k))

@@ -7,13 +7,14 @@ Updated: 2026-12-12
 Repo set up: package skeleton, `bv` command line, CI (`ci-ok`), part model draft in
 `.claude/rules/part-model.md` (proposed, owner review pending; defaults for coordinates,
 outline segments and notches added 2026-12-12). Synthetic generator renders one clean rib
-(`bv synth-rib`, clean or `--preset old-print`); `bv compare` scores a traced part against ground truth. No vectorizing
+and a two-part sheet (`bv synth-rib`, `bv synth-sheet`, clean or `--preset old-print`);
+`bv compare` scores a traced part against ground truth. No vectorizing
 code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner review).
 
 ## Next session
 
-1. More synthetic parts: a former with lightening holes, several parts on one sheet
-   (Phase 0, below).
+1. Phase 0 is done. A first tracer (clean synthetic sheet -> part outline), scored with
+   `bv compare`, unless PDF intake or calibration needs this thread first.
 2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
    native dpi); extract the scan at native resolution without re-rendering.
 
@@ -26,8 +27,9 @@ fits (owner, 2026-12-11). Order:
       cubic segments, two spar notches, PNG at a stated dpi, plan.yaml + part file.
 - [x] Phase 0: degradation of rib R1 (2026-12-12): shrink, skew, rotation (true inverse
       recorded), wobble, breaks, hatching, paper tone, noise, blur; seeded; `truth.yaml`.
-- [ ] Phase 0: more synthetic parts (formers with holes, several parts per sheet), with the
-      same degradations (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
+- [x] Phase 0: former F1 (lightening hole, longeron notches) and a two-part sheet with
+      per-part placement and angle (2026-12-12); hole check in `bv compare`. Originally:
+      more parts, with the same degradations (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
       tone). Output: image + ground-truth part files. This is the public test suite.
 - [x] Phase 0: contour error metric (symmetric mean and max, mm) and notch check (centre,
       width, depth, angle; missing and extra notches), `bv compare` (2026-12-12).
@@ -78,6 +80,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Former F1, holes, two-part synthetic sheet (`bv synth-sheet`).
 - 2026-12-12 Synthetic degradation (`--preset old-print`), truth.yaml.
 - 2026-12-12 Contour error metric, notch check, `bv compare`; decision log started.
 - 2026-12-12 Synthetic rib R1 generator (`bv synth-rib`) and part-model defaults.

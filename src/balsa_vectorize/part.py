@@ -60,3 +60,21 @@ def outline_polyline(part, plan):
         (n["edge"], n["position_mm"], n["depth_mm"], notch_width(n, plan)) for n in notches(part)
     ]
     return flatten(o["start"], cut_notches(o["start"], o["segments"], cuts))
+
+
+def holes(part):
+    return [f for f in part["features"] if f["type"] == "hole"]
+
+
+def hole_polylines(part):
+    """Circular holes flattened to closed polylines (two CCW half arcs each), part mm."""
+    out = []
+    for h in holes(part):
+        cx, cy = h["centre"]
+        r = h["diameter_mm"] / 2
+        segs = [
+            {"type": "arc", "to": [cx - r, cy], "radius": r, "ccw": True, "large": False},
+            {"type": "arc", "to": [cx + r, cy], "radius": r, "ccw": True, "large": False},
+        ]
+        out.append(flatten([cx + r, cy], segs))
+    return out

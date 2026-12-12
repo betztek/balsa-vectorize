@@ -108,7 +108,8 @@ def test_breaks_leave_paper_at_each_recorded_centre(tmp_path):
     assert len(truth["breaks"]) == 5
     to_px, _ = forward(matrix())
     for b in truth["breaks"]:
-        assert grey(sheet, to_px(*b)) > 200, b
+        assert b["part"] == "r1"
+        assert grey(sheet, to_px(*b["at"])) > 200, b
 
 
 def dark_fraction(sheet, to_px, x0, x1, y0, y1):
@@ -152,7 +153,7 @@ def test_old_print_preset_keeps_the_outline_where_the_truth_says(tmp_path):
     inv = np.vstack([np.array(part["provenance"]["transform"]), [0, 0, 1]])
     fwd = np.linalg.inv(inv)
     truth = yaml.safe_load(out["truth"].read_text())
-    breaks = np.array(truth["breaks"])
+    breaks = np.array([b["at"] for b in truth["breaks"]])
     for p in ON_OUTLINE:
         if np.hypot(*(breaks - p).T).min() < 2.0:
             continue  # a break may sit here

@@ -91,3 +91,18 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   assumed. Replace with values measured on the Phase 1 Outerzone scans once those exist.
   Hatching inside a rib is harsher than most plans draw; it is there to stress the tracer.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Holes and multi-part sheets in the synthetic suite
+
+- Holes: circular only, `centre` + `diameter_mm` + `purpose`; compared by nearest centre
+  (centre distance, diameter error, missing, extra), like notches. Shaped holes wait for a
+  plan that has one (part-model.md: "start small").
+- Former F1's origin: bottom centre, x right, y up, stated in its `flags`. A general
+  former rule waits for real formers; this one is only for the synthetic part.
+- Several parts per sheet: each part has a placement (origin position on the paper, angle)
+  and its own `provenance.transform`. F1 is drawn at 15° because real plans draw parts at
+  angles to fit the sheet. Breaks apply per part outline, never to holes; wobble applies
+  to both.
+- plan.yaml calibration references: one per part, its x extent, measured along the part's
+  x axis on the sheet.
+- Status: Claude, owner review pending.

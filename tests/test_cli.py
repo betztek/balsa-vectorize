@@ -48,6 +48,7 @@ def test_compare_scores_a_part_against_itself_as_exact(tmp_path):
     assert out["contour"]["max_mm"] < 1e-9
     assert len(out["notches"]["pairs"]) == 2
     assert out["notches"]["missing"] == [] and out["notches"]["extra"] == []
+    assert out["holes"] == {"pairs": [], "missing": [], "extra": []}  # R1 has no holes
 
 
 def test_synth_rib_old_print_preset_records_truth(tmp_path):
@@ -57,3 +58,9 @@ def test_synth_rib_old_print_preset_records_truth(tmp_path):
     assert out["truth"] == "truth.yaml"
     truth = (tmp_path / "truth.yaml").read_text()
     assert "seed: 5" in truth and "old" not in truth  # parameters, not the preset name
+
+
+def test_synth_sheet_writes_both_parts(tmp_path):
+    result = run_cli("synth-sheet", "--out", str(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert sorted(json.loads(result.stdout)["parts"]) == ["parts/f1.json", "parts/r1.json"]
