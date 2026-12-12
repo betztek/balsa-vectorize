@@ -25,8 +25,29 @@ def _emit(obj):
 def build_parser():
     parser = _JsonArgumentParser(prog="bv", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print version as JSON")
-    parser.add_subparsers(dest="command")
+    sub = parser.add_subparsers(dest="command")
+    synth = sub.add_parser("synth-rib", help="write synthetic rib R1: plan.yaml, sheet PNG, part")
+    synth.add_argument("--out", required=True, help="plan directory to write")
+    synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
     return parser
+
+
+def _synth_rib(args):
+    from pathlib import Path
+
+    from balsa_vectorize.synth import write_rib_plan
+
+    out = Path(args.out)
+    paths = write_rib_plan(out, dpi=args.dpi)
+    _emit(
+        {
+            "dpi": args.dpi,
+            "plan": str(paths["plan"].relative_to(out)),
+            "sheet": str(paths["sheet"].relative_to(out)),
+            "parts": [str(p.relative_to(out)) for p in paths["parts"]],
+        }
+    )
+    return 0
 
 
 def main(argv=None):
@@ -35,6 +56,8 @@ def main(argv=None):
     if args.version:
         _emit({"version": __version__})
         return 0
+    if args.command == "synth-rib":
+        return _synth_rib(args)
     parser.print_help(sys.stderr)
     return 1
 

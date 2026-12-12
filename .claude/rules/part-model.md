@@ -1,6 +1,8 @@
 # Part data model
 
 Status: proposed 2026-12-11, owner review pending. Version 0.
+Defaults below (coordinates, outline segments, notches, synthetic fit) shown to the owner
+2026-12-12; the owner may still change them.
 
 The part model is the source of truth. SVG and DXF are outputs generated from it,
 never edited by hand and never read back as input.
@@ -25,12 +27,14 @@ swaps) depend on this.
 ## plan.yaml
 
 - `id`, `title`, `designer`, `source` (where the scan came from), `license`
-- `sheets`: list of `{id, file, dpi, calibration}`. `calibration` = per-axis scale
-  (mm per px in X and Y), rotation, and the reference dimensions it was fitted to,
-  each with `{label, expected_mm, measured_px}`.
+- `sheets`: list of `{id, file, dpi, line_mm?, calibration}`. `file` is relative to the
+  plan directory. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
+  `{mm_per_px: [x, y], rotation_deg, references}`, `references` being the reference
+  dimensions it was fitted to, each `{label, expected_mm, measured_px}`.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
-- `fit`: default fit allowance and kerf per material, mm.
+- `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch
+  uses the entry for its mated material, else `default` (assumed, 2026-12-12).
 
 ## parts/<part-id>.json
 
@@ -42,17 +46,64 @@ swaps) depend on this.
 | `grain_deg` | grain direction relative to the part's x axis |
 | `outline` | closed path in mm, part-local coordinates: lines, arcs, cubic splines |
 | `features` | list of typed features, below |
-| `provenance` | sheet id, the transform from sheet px to part mm, crop box, tool + version |
-| `status` | `traced` → `verified` → `approved` (only the owner sets `approved`) |
+| `provenance` | `sheet` id, `transform` (sheet px → part mm, below), `crop_px` `[u0, v0, u1, v1]`, `tool`, `version` |
+| `status` | `traced` → `verified` → `approved` (only the owner sets `approved`); `generated` for synthetic ground truth |
 | `flags` | open questions, e.g. "outline hidden under hatching at TE" |
 
 Feature types (start small, add when a real plan needs one):
 
-- `notch`: on an outline edge; `mates` (material or part id), `depth_mm`, `position`
-  along the edge. Width is computed: mated thickness + fit. Never stored as a number.
+- `notch`: on an outline edge; `mates` (material or part id), `edge`, `position_mm`,
+  `depth_mm` (below). Width is computed: mated thickness + fit. Never stored as a number.
 - `hole`: centre, diameter or outline; `purpose` (lightening, dowel, wire).
 - `slot`: internal through-slot; `mates`, length.
 - `mark`: engrave-only line or text (rib position, part label).
+
+## Coordinates
+
+Part-local, mm. Ribs: origin at the leading edge, x along the chord toward the trailing
+edge, y up. Other parts state their origin in `flags` until they get a rule of their own.
+
+## Outline
+
+```json
+"outline": {
+  "start": [150.0, 0.0],
+  "segments": [
+    {"type": "line", "to": [150.0, 2.0]},
+    {"type": "cubic", "c1": [110.0, 8.0], "c2": [80.0, 18.0], "to": [60.0, 18.0]},
+    {"type": "arc", "to": [5.0, 0.0], "radius": 5.0, "ccw": true, "large": false}
+  ]
+}
+```
+
+- Closed: the last segment's `to` equals `start`. Counterclockwise (y up), so the part's
+  inside is left of the direction of travel.
+- `line`: straight to `to`.
+- `cubic`: cubic Bézier with control points `c1`, `c2`, ending at `to`.
+- `arc`: circular arc to `to` with `radius`. `ccw` is the direction of travel; `large`
+  picks the arc over 180°. Same meaning as SVG's sweep and large-arc flags.
+- The outline is the part without notches; notches are cut from it at render and export.
+
+## Notches
+
+- `edge`: index into `outline.segments`. Line segments only for now; a notch on a curve
+  is an error until a plan needs one.
+- `position_mm`: distance along the edge from its start to the notch centre line.
+- `depth_mm`: normal to the edge, into the part.
+- Width = mated material's `nominal_thickness_mm` (or `measured_thickness_mm` when set) +
+  fit. For a rectangular spar, which side crosses the notch is an open question (assumed:
+  thickness); synthetic plans use square spars so it doesn't matter yet.
+
+## Fit and kerf
+
+Synthetic parts: fit 0 and kerf 0, so the rendered notch is exactly the spar's thickness.
+
+## Sheet pixels
+
+Pixel coordinates are continuous, origin at the top-left corner of the top-left pixel, x
+right, y down; pixel (i, j) covers [i, i+1) × [j, j+1). `provenance.transform` maps sheet
+px to part mm as a 2×3 affine matrix `[[a, b, c], [d, e, f]]`: x = a·u + b·v + c,
+y = d·u + e·v + f.
 
 ## Generated, not traced
 
