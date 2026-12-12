@@ -4,14 +4,14 @@ Updated: 2026-12-12
 
 ## Now
 
-Repo set up: package skeleton, `bv` command line with `--version`, CI (`ci-ok`), part
-model draft in `.claude/rules/part-model.md` (proposed, owner review pending).
-No vectorizing code yet.
+Repo set up: package skeleton, `bv` command line, CI (`ci-ok`), part model draft in
+`.claude/rules/part-model.md` (proposed, owner review pending; defaults for coordinates,
+outline segments and notches added 2026-12-12). Synthetic generator renders one clean rib
+(`bv synth-rib`). No vectorizing code yet.
 
 ## Next session
 
-1. Synthetic plan generator (first item under Next): one rib with known outline and two
-   spar notches, rendered to a PNG at a stated dpi; ground truth as a part file. Test first.
+1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
 2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
    native dpi); extract the scan at native resolution without re-rendering.
 
@@ -20,8 +20,9 @@ No vectorizing code yet.
 Digital plans first; the physical capture rig waits until a part cut from a digital plan
 fits (owner, 2026-12-11). Order:
 
-- [ ] Phase 0: synthetic plan generator. Draws ribs/formers with known geometry, then
-      degrades them (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
+- [x] Phase 0: synthetic generator, clean rib R1 (2026-12-12): outline with line, arc and
+      cubic segments, two spar notches, PNG at a stated dpi, plan.yaml + part file.
+- [ ] Phase 0: synthetic degradation. More ribs/formers, then degrade them (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
       tone). Output: image + ground-truth part files. This is the public test suite.
 - [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
       and ground truth) and a notch-width check.
@@ -72,6 +73,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Synthetic rib R1 generator (`bv synth-rib`) and part-model defaults.
 - 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos; proven
   on a fresh project-thread container (CLAUDE.md → Environment quirks).
 - 2026-12-11 Design rationale written to `docs/DESIGN.md`.

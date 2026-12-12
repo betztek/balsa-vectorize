@@ -25,3 +25,13 @@ def test_unknown_command_fails_with_json_error():
     assert result.returncode != 0
     err = json.loads(result.stdout)
     assert err["error"]["code"] == "unknown_command"
+
+
+def test_synth_rib_writes_plan_and_reports_paths_as_json(tmp_path):
+    result = run_cli("synth-rib", "--out", str(tmp_path), "--dpi", "150")
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["dpi"] == 150
+    for key in ("plan", "sheet"):
+        assert (tmp_path / out[key]).is_file()
+    assert [(tmp_path / p).is_file() for p in out["parts"]] == [True]
