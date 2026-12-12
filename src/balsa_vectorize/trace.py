@@ -212,7 +212,7 @@ def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
 
 def trace_sheet(image, dpi=300):
     """Outlines of the parts on a sheet: [{"outline_px": [[u, v], ...], "stroke_px": w,
-    "bridges_px": [[[u0, v0], [u1, v1]], ...], "holes_px": [[[u, v], ...], ...]}], in sheet px."""
+    "bridges_px": [[[u0, v0], [u1, v1]], ...], "holes_px": [[[u, v], ...], ...], "flags": [...]}], in sheet px."""
     raw, threshold = ink_mask(image, dpi)
     ink, bridges = bridge_gaps(raw, dpi)
     outside = outside_mask(ink)
@@ -263,12 +263,18 @@ def trace_sheet(image, dpi=300):
             for pair in bridges
             if region[tuple((np.asarray(pair[0]) + np.asarray(pair[1])) // 2)]
         ]
+        flags = []
+        if rows.min() == 0 or cols.min() == 0 or rows.max() == labels.shape[0] - 1 or (
+            cols.max() == labels.shape[1] - 1
+        ):
+            flags.append("part touches the image edge: its outline may be cut off; crop wider")
         out.append(
             {
                 "outline_px": uv.tolist(),
                 "stroke_px": float(width),
                 "bridges_px": mine,
                 "holes_px": holes,
+                "flags": flags,
             }
         )
     return out

@@ -1,4 +1,5 @@
 import json
+import math
 import subprocess
 import sys
 
@@ -124,3 +125,27 @@ def test_trace_fit_gives_holes_in_mm(tmp_path):
     (h,) = holes  # F1's lightening hole; R1 has none
     assert h["centre"] == pytest.approx([0.0, 22.0], abs=0.05)
     assert h["diameter_mm"] == pytest.approx(20.0, abs=0.05)
+
+
+def test_compare_register_aligns_a_moved_part(tmp_path):
+    from balsa_vectorize.part import transform_part
+
+    assert run_cli("synth-rib", "--out", str(tmp_path)).returncode == 0
+    truth = tmp_path / "parts" / "r1.json"
+    a = math.radians(30)
+    moved = transform_part(
+        json.loads(truth.read_text()),
+        [[math.cos(a), -math.sin(a), 250.0], [math.sin(a), math.cos(a), -40.0]],
+    )
+    traced = tmp_path / "moved.json"
+    traced.write_text(json.dumps(moved))
+    args = ["compare", "--plan", str(tmp_path / "plan.yaml"), "--truth", str(truth)]
+    plain = json.loads(run_cli(*args, "--traced", str(traced)).stdout)
+    assert plain["contour"]["max_mm"] > 100
+    result = run_cli(*args, "--traced", str(traced), "--register")
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["register"]["mirror"] is False
+    assert out["contour"]["max_mm"] < 0.01
+    assert out["notches"]["missing"] == [] and out["notches"]["extra"] == []
+    assert all(p["centre_mm"] < 0.01 for p in out["notches"]["pairs"])

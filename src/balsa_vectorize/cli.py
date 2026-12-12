@@ -46,6 +46,12 @@ def build_parser():
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
     cmp.add_argument("--traced", required=True, help="traced part file")
+    cmp.add_argument(
+        "--register",
+        action="store_true",
+        help="align the traced part to the truth first (for references in another pose)",
+    )
+    cmp.add_argument("--scale", action="store_true", help="with --register: fit a scale too")
     return parser
 
 
@@ -54,19 +60,29 @@ def _compare(args):
 
     import yaml
 
-    from balsa_vectorize.metrics import compare_holes, compare_notches, contour_error
-    from balsa_vectorize.part import outline_polyline
+    from balsa_vectorize.metrics import compare_holes, compare_notches, contour_error, register
+    from balsa_vectorize.part import outline_polyline, transform_part
 
     plan = yaml.safe_load(Path(args.plan).read_text())
     truth = json.loads(Path(args.truth).read_text())
     traced = json.loads(Path(args.traced).read_text())
-    _emit(
-        {
-            "contour": contour_error(outline_polyline(traced, plan), outline_polyline(truth, plan)),
-            "notches": compare_notches(traced, truth, plan),
-            "holes": compare_holes(traced, truth),
-        }
-    )
+    out = {}
+    truth_poly = outline_polyline(truth, plan)
+    if args.register:
+        r = register(outline_polyline(traced, plan), truth_poly, scale=args.scale)
+        out["register"] = {k: r[k] for k in ("matrix", "mirror", "scale")}
+        out["contour"] = contour_error(r["points"], truth_poly)
+        if r["mirror"]:
+            out["notches"] = out["holes"] = None
+            out["note"] = "mirrored: notches and holes not compared"
+            _emit(out)
+            return 0
+        traced = transform_part(traced, r["matrix"])
+    else:
+        out["contour"] = contour_error(outline_polyline(traced, plan), truth_poly)
+    out["notches"] = compare_notches(traced, truth, plan)
+    out["holes"] = compare_holes(traced, truth)
+    _emit(out)
     return 0
 
 
@@ -112,12 +128,9 @@ def _trace(args):
                 from balsa_vectorize.notch import detect_notches
 
                 found = detect_notches(o["outline"], plan)
-                o["outline"], o["notches"], o["flags"] = (
-                    found["outline"],
-                    found["notches"],
-                    found["flags"],
-                )
-            o["flags"] = o.get("flags", []) + hole_flags
+                o["outline"], o["notches"] = found["outline"], found["notches"]
+                o["flags"] = o["flags"] + found["flags"]
+            o["flags"] = o["flags"] + hole_flags
     _emit({"dpi": dpi, "outlines": outlines})
     return 0
 

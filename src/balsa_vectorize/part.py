@@ -78,3 +78,38 @@ def hole_polylines(part):
         ]
         out.append(flatten([cx + r, cy], segs))
     return out
+
+
+def transform_part(part, matrix):
+    """A copy of the part moved by a 2x3 similarity [[a, b, c], [d, e, f]] (rotation,
+    uniform scale, shift). Lengths along the outline scale with it; notch widths don't,
+    they come from the materials. A mirror would reverse the outline's direction, so it
+    is refused."""
+    import copy
+
+    (a, b, c), (d, e, f) = matrix
+    det = a * e - b * d
+    if det <= 0:
+        raise ValueError("transform_part: mirrored or degenerate matrix")
+    k = math.sqrt(det)
+
+    def move(p):
+        return [a * p[0] + b * p[1] + c, d * p[0] + e * p[1] + f]
+
+    out = copy.deepcopy(part)
+    outline = out["outline"]
+    outline["start"] = move(outline["start"])
+    for seg in outline["segments"]:
+        for key in ("to", "c1", "c2"):
+            if key in seg:
+                seg[key] = move(seg[key])
+        if "radius" in seg:
+            seg["radius"] *= k
+    for feat in out.get("features", []):
+        if feat["type"] == "hole":
+            feat["centre"] = move(feat["centre"])
+            feat["diameter_mm"] *= k
+        elif feat["type"] == "notch":
+            feat["position_mm"] *= k
+            feat["depth_mm"] *= k
+    return out

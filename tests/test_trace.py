@@ -108,3 +108,14 @@ def test_narrow_notch_is_not_sealed(tmp_path, preset):
         assert errors["r1"]["max_mm"] <= 0.15, errors
     else:
         assert errors["r1"]["away"]["max_mm"] <= 0.3, errors
+
+
+def test_part_cut_off_by_the_image_edge_is_flagged(tmp_path):
+    """A crop through a part (here R1's bottom edge) must not pass as a whole part."""
+    out = write_rib_plan(tmp_path)
+    image = np.asarray(Image.open(out["sheet"]))
+    (whole,) = trace_sheet(image)
+    assert whole["flags"] == []
+    v_max = max(v for _, v in whole["outline_px"])
+    (cut,) = trace_sheet(image[: int(v_max) + 1])  # through the bottom stroke
+    assert any("image edge" in f for f in cut["flags"])

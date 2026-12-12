@@ -207,3 +207,23 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   (seeds 1–4): centre ≤ 0.005 mm, diameter −0.04 mm. R1 (hatched): no false holes.
   Mutation checks: dropping the outline-touch rule or the half-stroke offset fails the tests.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 First real-plan check, and what it changed
+
+- Question: does the tracer hold up on a real plan? Checked on a 900 dpi bitmap flattened
+  from CAD (private repo, balsa-plans), against the plan's own CAD drawing: 1 rib and 5
+  formers cropped by hand, traced, fitted, aligned to the CAD lines with scale.
+  Result: mean 0.02–0.06 mm, max 0.07–0.26 mm per part (one notch corner 0.45 mm). The
+  bitmap is 0.1–0.5% smaller than the CAD: calibration's job, not the tracer's.
+- The plan's separate cut-file DXF differs from its own drawing by up to ~1.3 mm (a rib's
+  notch positions). So a supplied laser/parts DXF is a reference, not ground truth for
+  the drawing; compare against the drawing's own CAD where there is one.
+- Found and fixed: (1) a crop that cut through a part's stroke gave a plausible but wrong
+  outline (0.3 mm off along a whole edge). The tracer now flags a part touching the image
+  edge. (2) Reference parts come in another pose: `bv compare --register [--scale]` aligns
+  first (closest-point ICP from 24 angles, mirrored and not; scale fitted only after the
+  rigid fit, since a cold-start scale fit shrinks).
+- Found, not fixed: text or leader lines touching an outline from outside become part of
+  it (a label under a former bulged its outline). Kit printwood sheets leave edges on the
+  sheet border undrawn, so those parts aren't closed shapes. Both are in STATUS.
+- Status: Claude, owner review pending.

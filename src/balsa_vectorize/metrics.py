@@ -117,3 +117,76 @@ def compare_holes(traced_part, truth_part, max_pair_mm=MAX_PAIR_MM):
         for i, j, dist in pairs
     ]
     return {"pairs": report, "missing": missing, "extra": extra}
+
+
+def _similarity(a, b, scale):
+    """Least-squares rotation (no reflection), shift and optional scale taking a onto b
+    (Umeyama)."""
+    ca, cb = a.mean(0), b.mean(0)
+    u, s, vt = np.linalg.svd((a - ca).T @ (b - cb))
+    d = np.diag([1.0, np.sign(np.linalg.det(u @ vt))])
+    rot = (u @ d @ vt).T
+    k = float((s * np.diag(d)).sum() / ((a - ca) ** 2).sum()) if scale else 1.0
+    return k, rot, cb - k * rot @ ca
+
+
+def register(points, reference, scale=False, iterations=80):
+    """Align a traced outline in an unknown pose to a reference outline (both closed
+    polylines, mm) by iterative closest points (to the reference's segments) from 24 start angles, mirrored and not.
+    With scale, a uniform scale is fitted after the rigid fit converges (it is unstable
+    from a cold start). Returns {"points", "matrix" (2x3, points -> reference frame),
+    "mirror", "scale"}."""
+    src = resample(np.asarray(points, dtype=float), 4 * SAMPLE_MM)
+    ref = resample(np.asarray(reference, dtype=float), SAMPLE_MM)
+    tree = spatial.cKDTree(ref)
+    nxt, prv = np.roll(ref, -1, axis=0), np.roll(ref, 1, axis=0)
+
+    def foot(q):
+        """Closest points on the reference polyline: the nearest vertex's two segments."""
+        _, i = tree.query(q)
+        best_pt, best_d = ref[i], np.full(len(q), np.inf)
+        for a, b in ((prv[i], ref[i]), (ref[i], nxt[i])):
+            ab = b - a
+            t = np.clip(((q - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0, 1)
+            f = a + t[:, None] * ab
+            d = np.hypot(*(q - f).T)
+            closer = d < best_d
+            best_pt = np.where(closer[:, None], f, best_pt)
+            best_d = np.minimum(d, best_d)
+        return best_pt, best_d
+
+    def icp(p, k_on, n):
+        m = np.eye(2)
+        t = np.zeros(2)
+        for _ in range(n):
+            f, _ = foot(p @ m.T + t)
+            k, rot, shift = _similarity(p, f, k_on)
+            m, t = k * rot, shift
+        return m, t, foot(p @ m.T + t)[1].mean()
+
+    best = None
+    for mirror in (False, True):
+        flip = np.diag([-1.0, 1.0]) if mirror else np.eye(2)
+        p0 = src @ flip.T
+        for deg in range(0, 360, 15):
+            a = math.radians(deg)
+            rot = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+            start = (p0 - p0.mean(0)) @ rot.T + ref.mean(0)
+            m, t, err = icp(start, False, 20)
+            if best is None or err < best[0]:
+                # Compose: flip, centre-and-rotate, then the ICP result.
+                m_all = m @ rot @ flip
+                t_all = m @ (ref.mean(0) - rot @ p0.mean(0)) + t
+                best = (err, m_all, t_all, mirror)
+    _, m_all, t_all, mirror = best
+    for k_on in (False, True) if scale else (False,):
+        m, t, _ = icp(src @ m_all.T + t_all, k_on, iterations)
+        m_all, t_all = m @ m_all, m @ t_all + t
+    out = np.asarray(points, dtype=float) @ m_all.T + t_all
+    k = float(np.sqrt(abs(np.linalg.det(m_all))))
+    return {
+        "points": out,
+        "matrix": np.column_stack([m_all, t_all]).tolist(),
+        "mirror": mirror,
+        "scale": k if scale else 1.0,
+    }
