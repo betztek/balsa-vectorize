@@ -29,7 +29,33 @@ def build_parser():
     synth = sub.add_parser("synth-rib", help="write synthetic rib R1: plan.yaml, sheet PNG, part")
     synth.add_argument("--out", required=True, help="plan directory to write")
     synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
+    inv = sub.add_parser("pdf-inventory", help="per page: size, scan/vector/mixed, images, dpi")
+    inv.add_argument("pdf")
+    ext = sub.add_parser("pdf-extract", help="write a page's embedded image at native resolution")
+    ext.add_argument("pdf")
+    ext.add_argument("--page", type=int, required=True, help="page number, from 1")
+    ext.add_argument("--out", required=True, help="directory to write the image to")
+    ext.add_argument("--image", type=int, help="image index on the page (default: largest)")
+    paths = sub.add_parser("pdf-paths", help="a page's vector paths in page mm")
+    paths.add_argument("pdf")
+    paths.add_argument("--page", type=int, required=True, help="page number, from 1")
     return parser
+
+
+def _pdf(args):
+    from balsa_vectorize import pdf
+
+    try:
+        if args.command == "pdf-inventory":
+            _emit(pdf.inventory(args.pdf))
+        elif args.command == "pdf-extract":
+            _emit(pdf.extract_image(args.pdf, args.page, args.out, index=args.image))
+        else:
+            _emit(pdf.vector_paths(args.pdf, args.page))
+    except pdf.IntakeError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
 
 
 def _synth_rib(args):
@@ -58,6 +84,8 @@ def main(argv=None):
         return 0
     if args.command == "synth-rib":
         return _synth_rib(args)
+    if args.command in ("pdf-inventory", "pdf-extract", "pdf-paths"):
+        return _pdf(args)
     parser.print_help(sys.stderr)
     return 1
 

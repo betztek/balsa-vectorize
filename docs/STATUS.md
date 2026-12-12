@@ -12,8 +12,7 @@ outline segments and notches added 2026-12-12). Synthetic generator renders one 
 ## Next session
 
 1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
-2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
-   native dpi); extract the scan at native resolution without re-rendering.
+2. Calibration tool, then crop tool (below).
 
 ## Next
 
@@ -26,11 +25,10 @@ fits (owner, 2026-12-11). Order:
       tone). Output: image + ground-truth part files. This is the public test suite.
 - [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
       and ground truth) and a notch-width check.
-- [ ] PDF intake: page inventory (vector vs embedded scan, dpi); native-resolution scan
-      extraction; vector path extraction for the fast path. Pick the best library; a
-      permissive license only breaks ties (CLAUDE.md → Dependencies). Candidates:
-      PyMuPDF (AGPL, assumed), pdfminer.six (MIT, assumed), pikepdf (MPL-2.0, assumed),
-      poppler's pdfimages as a command (GPL, assumed; present on cloud VMs).
+- [x] PDF intake (2026-12-12): `bv pdf-inventory` (scan/vector/mixed/empty per page, native
+      dpi per image axis), `bv pdf-extract` (native resolution, px → page mm transform),
+      `bv pdf-paths` (vector paths in page mm with colour). PyMuPDF (docs/DECISIONS.md).
+      Run on both balsa-plans PDFs: Caudron 200 dpi scan, L-29 vector.
 - [ ] Calibration tool: fit per-axis scale from reference dimensions.
 - [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.

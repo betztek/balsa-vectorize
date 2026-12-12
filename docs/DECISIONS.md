@@ -1,0 +1,42 @@
+# Decisions
+
+Questions Claude decided without asking, so work could continue (owner, 2026-12-12: decide,
+log the question, reasoning and decision, review later). Each entry is open for the
+owner's review until marked otherwise. Rolling one back is cheap; say which.
+
+Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
+
+## 2026-12-12 Which PDF library for intake?
+
+- Options: (A) PyMuPDF (AGPL-3.0 or commercial); (B) pikepdf (MPL-2.0) plus pdfminer.six
+  (MIT); (C) poppler's `pdfimages` as a command (GPL).
+- Decision: A.
+- Why: one library does all three intake jobs. It reports each image's placement
+  matrix (dpi and px → page mm, rotated placements included), extracts images without
+  re-rendering (JPEG bytes unchanged, lossless images with the same pixels), decodes
+  JBIG2/CCITT scans, and returns vector paths with stroke colour (the L-29 plan draws its
+  ribs in blue). B needs two libraries and hand-written path and image decoding; C does
+  images only. The owner's rule is better tool wins, license a weak tiebreaker (owner,
+  2026-12-11). AGPL attaches when someone distributes or serves a modified program; this
+  repo stays MIT and only depends on it (assumed, not legal advice). Rollback: replace
+  `balsa_vectorize/pdf.py`; its tests are library-independent except the fixture builder.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 Commit extracted scan images to balsa-plans, or extract on demand?
+
+- Options: (A) commit each extracted sheet PNG; (B) the sheet entry names the PDF, page and
+  image, and tools extract on demand.
+- Decision: B (`.claude/rules/part-model.md` → plan.yaml `sheets`).
+- Why: extraction is lossless and repeatable, so a committed copy only doubles repo size
+  (the Caudron sheet is 1.3 MB; larger plans run to tens of MB) and adds a second file to
+  keep in `PRIVATE-CONTENT.md`.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 Sheet coordinates for vector PDF pages
+
+- Options: (A) page mm with y down, like sheet pixels; (B) PDF points with y up, as PDF
+  stores them.
+- Decision: A (`.claude/rules/part-model.md` → Vector sheets).
+- Why: crop and trace then work the same on scan and vector sheets: only the unit changes.
+  Points with y up would need a second code path and invite sign errors.
+- Status: Claude, owner review pending.

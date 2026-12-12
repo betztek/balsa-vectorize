@@ -27,8 +27,11 @@ swaps) depend on this.
 ## plan.yaml
 
 - `id`, `title`, `designer`, `source` (where the scan came from), `license`
-- `sheets`: list of `{id, file, dpi, line_mm?, calibration}`. `file` is relative to the
-  plan directory. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
+- `sheets`: list of `{id, file, page?, image?, kind?, dpi, line_mm?, calibration}`. `file` is
+  relative to the plan directory. A sheet from a PDF names the PDF itself plus `page`
+  (from 1) and, for a scan page, `image` (the xref `bv pdf-inventory` reports); tools
+  extract the image at native resolution on demand, so no derived copy is committed.
+  `kind`: `scan` (default) or `vector`; a vector sheet has no pixels and works in page mm. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
   `{mm_per_px: [x, y], rotation_deg, references}`, `references` being the reference
   dimensions it was fitted to, each `{label, expected_mm, measured_px}`.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
@@ -104,6 +107,13 @@ Pixel coordinates are continuous, origin at the top-left corner of the top-left 
 right, y down; pixel (i, j) covers [i, i+1) × [j, j+1). `provenance.transform` maps sheet
 px to part mm as a 2×3 affine matrix `[[a, b, c], [d, e, f]]`: x = a·u + b·v + c,
 y = d·u + e·v + f.
+
+## Vector sheets
+
+A vector PDF page works in page mm: origin at the page's top-left corner, x right, y down,
+the same orientation as sheet pixels. `provenance.transform` then maps page mm to part mm,
+and `crop_px` is a crop box in page mm. A PDF image's placement on its page is reported by
+`bv pdf-extract` as `px_to_page_mm`, in the same 2×3 form.
 
 ## Generated, not traced
 
