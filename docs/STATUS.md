@@ -21,6 +21,8 @@ No vectorizing code yet.
 - [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
 - [ ] Phase 1: one rib from a real scan (private repo) → DXF → laser → fits the spar.
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
+- [ ] When CC or public-domain test files are first needed: revisit the approval rule for
+      third-party files in this repo. Kept as "owner approves each" for now (owner, 2026-12-11).
 - Later: nesting (Deepnest/SVGnest, rotation 0/180° for grain), 3D assembly + checks
   (build123d → glTF → three.js), rescaling to real stock sizes, airfoil tools, foam plans.
 
