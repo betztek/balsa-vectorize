@@ -230,7 +230,8 @@ def test_parts_are_numbered_top_to_bottom_then_left_to_right(tmp_path):
     xs = [p["provenance"]["transform"][0][2] for p in result["parts"]]
     ys = [p["provenance"]["transform"][1][2] for p in result["parts"]]
     assert ids == ["f1", "f2", "f3"]
-    assert list(zip(xs, ys)) == pytest.approx([(-20, -50), (0, 0), (-50, 0)])
+    assert xs == pytest.approx([-20, 0, -50])
+    assert ys == pytest.approx([-50, 0, 0])
 
 
 def test_cubic_spline_is_kept_as_a_cubic(tmp_path):
@@ -244,7 +245,7 @@ def test_cubic_spline_is_kept_as_a_cubic(tmp_path):
     cubics = [s for s in part["outline"]["segments"] if s["type"] == "cubic"]
     assert len(cubics) == 1
     got = sorted([tuple(cubics[0]["c1"]), tuple(cubics[0]["c2"])])
-    assert got == pytest.approx(sorted([(10, 20), (30, 20)]))
+    assert [v for pt in got for v in pt] == pytest.approx([10, 20, 30, 20])
     # Area between the curve and its chord: x(t) = 30t + 30t^2 - 20t^3, y(t) = 60t - 60t^2,
     # integral of y(t) x'(t) dt over [0, 1] = 420 mm^2 (worked exactly with fractions).
     pts = _outline_points(part["outline"])
