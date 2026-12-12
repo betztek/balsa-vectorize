@@ -96,3 +96,7 @@ item updates it in the same commit. No status in this file.
   `scripts/setup.sh` itself. The environment's setup script is cached and this is not: if
   installs get slow, set the environment's setup script to run `scripts/setup.sh`. Newer
   sessions may be able to edit the environment themselves (owner, 2026-12-11; untested).
+- Cloud environment "Balsa Vectorize" (2026-12-12): sessions can edit it (allowed hosts and
+  setup script, each with the owner's approval). Its setup script runs `scripts/setup.sh` in
+  balsa-vectorize, then balsa-plans, from the checkout parent; tested by hand in a running
+  session, unproven until a fresh container starts on it.
