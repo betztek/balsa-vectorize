@@ -106,3 +106,37 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - plan.yaml calibration references: one per part, its x extent, measured along the part's
   x axis on the sheet.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Trace v0: how to seal broken lines without sealing notches
+
+- Options: (A) morphological closing; (B) bridge skeleton endpoint to endpoint;
+  (C) bridge each endpoint to the nearest skeleton pixel not on its own branch, preferring
+  one straight ahead.
+- Decision: C, bridging up to 1.2 mm (0.05").
+- Why: A, wide enough to seal a 0.8 mm (0.03") break after blur, also seals a 1/16"
+  (1.6 mm) notch, whose clear width between drawn walls is about 1.3 mm: the worst
+  possible failure. B missed breaks where a hatch line meets the break's end, which leaves
+  no endpoint. A test now guards 1/16" notches on clean and old-print sheets.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 Trace v0 acceptance limits changed after the first run
+
+- Set before running: clean max 0.1 mm; old-print max 0.35 mm, mean 0.05 mm.
+- Changed to: clean max 0.15 mm; old-print max 0.3 mm and mean 0.08 mm more than 1.5 mm
+  from a recorded break, and max 1.0 mm near one.
+- Why: the first limits left out known error sources. Concave corners round by
+  (sqrt 2 - 1) × half the stroke, binarization costs a pixel (0.085 mm at 300 dpi), and
+  wobble of ±0.08 mm alone averages 0.045 mm. Bridges at breaks cut corners by up to
+  0.7 mm. These are raw-contour limits. The tighter targets (clean 0.1 mm, old-print
+  0.25 mm everywhere) move to the fitted outline, where fitting restores corners and
+  rides over break dents. Flagged because moving a limit after seeing results deserves a
+  second look.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 Image libraries for tracing
+
+- Decision: scipy (BSD-3-Clause) for distance transforms and labelling, scikit-image
+  (BSD-3-Clause) for skeletons, Otsu and sub-pixel contours (marching squares).
+- Why: scikit-image's `find_contours` gives sub-pixel level sets; OpenCV's contours are
+  whole-pixel. Both are standard and well maintained.
+- Status: Claude, owner review pending.

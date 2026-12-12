@@ -13,8 +13,8 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 
 ## Next session
 
-1. Phase 0 is done. A first tracer (clean synthetic sheet -> part outline), scored with
-   `bv compare`, unless PDF intake or calibration needs this thread first.
+1. Segment fitting for the tracer: raw contour -> lines, arcs, cubics with sharp corners,
+   robust to break dents; target clean max 0.1 mm, old-print max 0.25 mm.
 2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
    native dpi); extract the scan at native resolution without re-rendering.
 
@@ -41,6 +41,8 @@ fits (owner, 2026-12-11). Order:
 - [ ] Calibration tool: fit per-axis scale from reference dimensions.
 - [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
+      v0 done (2026-12-12): sheet image → closed centreline outline per part in sheet px,
+      with broken lines bridged; scored on synthetic sheets. Next: fitting, then holes.
 - [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig.
@@ -80,6 +82,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Trace v0 (raw centreline outlines), scipy + scikit-image.
 - 2026-12-12 Former F1, holes, two-part synthetic sheet (`bv synth-sheet`).
 - 2026-12-12 Synthetic degradation (`--preset old-print`), truth.yaml.
 - 2026-12-12 Contour error metric, notch check, `bv compare`; decision log started.

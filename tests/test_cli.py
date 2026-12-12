@@ -64,3 +64,13 @@ def test_synth_sheet_writes_both_parts(tmp_path):
     result = run_cli("synth-sheet", "--out", str(tmp_path))
     assert result.returncode == 0, result.stderr
     assert sorted(json.loads(result.stdout)["parts"]) == ["parts/f1.json", "parts/r1.json"]
+
+
+def test_trace_outputs_one_outline_per_part(tmp_path):
+    assert run_cli("synth-sheet", "--out", str(tmp_path)).returncode == 0
+    result = run_cli("trace", str(tmp_path / "sheets" / "sheet1.png"))
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["dpi"] == 300  # read from the PNG
+    assert len(out["outlines"]) == 2
+    assert all(len(o["outline_px"]) > 100 for o in out["outlines"])

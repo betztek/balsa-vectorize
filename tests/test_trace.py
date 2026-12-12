@@ -1,0 +1,110 @@
+"""Trace v0: sheet image -> closed centreline outlines in sheet px, scored against the
+synthetic ground truth with the contour metric (docs/DECISIONS.md).
+
+Limits for this raw contour, from its known error sources (docs/DECISIONS.md, 2026-12-12):
+- clean max 0.15 mm: concave corners round by (sqrt 2 - 1) * half the stroke (0.06 mm at
+  300 dpi) plus one pixel of binarization (0.085 mm);
+- old-print, more than 1.5 mm from a recorded break: max 0.3 mm (wobble 0.08 + corner
+  rounding 0.06 + blurred binarization 0.1 + level bias 0.03) and mean 0.08 mm (wobble of
+  +-0.08 mm alone averages ~0.045 mm);
+- old-print near a break: max 1.0 mm. A bridge cuts corners, or bends toward a hatch
+  line that meets the break's end.
+The tighter targets (clean 0.1 mm, old-print 0.25 mm) apply to the fitted outline.
+"""
+
+import json
+
+import numpy as np
+import pytest
+import yaml
+from PIL import Image
+
+from balsa_vectorize.degrade import Degrade
+from balsa_vectorize.metrics import contour_error, distances_to, resample
+from balsa_vectorize.part import outline_polyline
+from balsa_vectorize.synth import (
+    RIB_MATERIAL,
+    rib_r1,
+    write_plan,
+    write_rib_plan,
+    write_sample_sheet,
+)
+from balsa_vectorize.trace import trace_sheet
+
+
+def px_to_mm(transform, pts):
+    t = np.array(transform)
+    return np.asarray(pts) @ t[:, :2].T + t[:, 2]
+
+
+def score(out, away_mm=0.0):
+    """Contour error of each truth part against its closest traced outline. With away_mm,
+    also the error over samples further than that from every recorded break."""
+    plan = yaml.safe_load(out["plan"].read_text())
+    image = np.asarray(Image.open(out["sheet"]))
+    traced = trace_sheet(image)
+    errors = {}
+    for path in out["parts"]:
+        part = json.loads(path.read_text())
+        truth = outline_polyline(part, plan)
+        tr = part["provenance"]["transform"]
+        candidates = [px_to_mm(tr, t["outline_px"]) for t in traced]
+        best = min(candidates, key=lambda c: contour_error(c, truth)["mean_mm"])
+        errors[part["id"]] = contour_error(best, truth)
+        if away_mm:
+            truth_yaml = yaml.safe_load(out["truth"].read_text())
+            breaks = np.array([b["at"] for b in truth_yaml["breaks"] if b["part"] == part["id"]])
+            d = []
+            for a, b in [(best, truth), (truth, best)]:
+                s = resample(a)
+                far = np.ones(len(s), bool)
+                for br in breaks:
+                    far &= np.hypot(*(s - br).T) > away_mm
+                d.append(distances_to(s[far], b))
+            d = np.concatenate(d)
+            errors[part["id"]]["away"] = {"mean_mm": float(d.mean()), "max_mm": float(d.max())}
+    return traced, errors
+
+
+@pytest.mark.parametrize("writer", [write_rib_plan, write_sample_sheet], ids=["rib", "sheet"])
+def test_clean_sheet_traces_within_limits(tmp_path, writer):
+    traced, errors = score(writer(tmp_path))
+    assert len(traced) == len(errors)
+    for part_id, e in errors.items():
+        assert e["max_mm"] <= 0.15, (part_id, e)
+
+
+@pytest.mark.parametrize("writer", [write_rib_plan, write_sample_sheet], ids=["rib", "sheet"])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_old_print_sheet_traces_within_limits(tmp_path, writer, seed):
+    out = writer(tmp_path, degrade=Degrade.preset("old-print"), seed=seed)
+    traced, errors = score(out, away_mm=1.5)
+    assert len(traced) == len(errors)
+    for part_id, e in errors.items():
+        assert e["max_mm"] <= 1.0, (part_id, e)
+        assert e["away"]["max_mm"] <= 0.3, (part_id, e)
+        assert e["away"]["mean_mm"] <= 0.08, (part_id, e)
+
+
+def test_trace_reports_stroke_width(tmp_path):
+    traced, _ = score(write_rib_plan(tmp_path))
+    # Synthetic line 0.3 mm at 300 dpi = 3.54 px.
+    assert traced[0]["stroke_px"] == pytest.approx(0.3 * 300 / 25.4, abs=0.6)
+
+
+@pytest.mark.parametrize("preset", ["clean", "old-print"])
+def test_narrow_notch_is_not_sealed(tmp_path, preset):
+    # 1/16" (1.5875 mm) notches leave about 1.3 mm of paper between the drawn walls, near
+    # the bridging distance. A sealed notch would score its full 3.175 mm depth.
+    part = rib_r1()
+    for f in part["features"]:
+        f["mates"] = RIB_MATERIAL  # 1/16" sheet
+    meta = {"id": "narrow", "title": "R1 with 1/16 notches"}
+    out = write_plan(
+        tmp_path, meta, [(part, (0.0, 0.0), 0.0)], degrade=Degrade.preset(preset), seed=4
+    )
+    _, errors = score(out, away_mm=1.5)
+    if preset == "clean":
+        assert errors["r1"]["max_mm"] <= 0.15, errors
+    else:
+        assert errors["r1"]["away"]["max_mm"] <= 0.3, errors

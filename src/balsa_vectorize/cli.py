@@ -34,6 +34,9 @@ def build_parser():
             "--preset", default="clean", choices=["clean", "old-print"], help="degradation"
         )
         synth.add_argument("--seed", type=int, default=0, help="random seed (default 0)")
+    tr = sub.add_parser("trace", help="closed centreline outline per part, sheet px (v0, raw)")
+    tr.add_argument("image", help="sheet image (PNG)")
+    tr.add_argument("--dpi", type=float, help="override the dpi stored in the image")
     cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
@@ -59,6 +62,22 @@ def _compare(args):
             "holes": compare_holes(traced, truth),
         }
     )
+    return 0
+
+
+def _trace(args):
+    import numpy as np
+    from PIL import Image
+
+    from balsa_vectorize.trace import trace_sheet
+
+    image = Image.open(args.image)
+    dpi = args.dpi or image.info.get("dpi", (None,))[0]
+    if not dpi:
+        _emit({"error": {"code": "no_dpi", "message": "image states no dpi; pass --dpi"}})
+        return 2
+    dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
+    _emit({"dpi": dpi, "outlines": trace_sheet(np.asarray(image.convert("L")), dpi=dpi)})
     return 0
 
 
@@ -91,6 +110,8 @@ def main(argv=None):
         return 0
     if args.command in ("synth-rib", "synth-sheet"):
         return _synth_rib(args)
+    if args.command == "trace":
+        return _trace(args)
     if args.command == "compare":
         return _compare(args)
     parser.print_help(sys.stderr)
