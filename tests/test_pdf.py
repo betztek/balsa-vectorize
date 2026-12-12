@@ -207,3 +207,26 @@ def test_cli_inventory_prints_json(sample, capsys):
 def test_cli_missing_file_is_a_json_error(tmp_path, capsys):
     assert main(["pdf-inventory", str(tmp_path / "nope.pdf")]) == 1
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "not_found"
+
+
+def test_vector_paths_in_a_box_keeps_only_paths_that_touch_it(sample):
+    # Box round the blue rectangle (101.6..127 x 50.8..63.5 mm) only.
+    got = pdf.vector_paths(sample, page=2, box_mm=[95, 45, 130, 70])["paths"]
+    assert [p["stroke"] for p in got] == [[0.0, 0.0, 1.0]]
+    # The cubic peaks at y = 101.6 - 0.75 * 25.4 = 82.55 mm (x = 63.5): a box over the peak
+    # catches it; one between the peak and its control points (y = 76.2) doesn't.
+    got = pdf.vector_paths(sample, page=2, box_mm=[55, 80, 70, 84])["paths"]
+    assert [s["type"] for p in got for s in p["segments"]] == ["cubic"]
+    assert pdf.vector_paths(sample, page=2, box_mm=[55, 76, 70, 81])["paths"] == []
+    assert pdf.vector_paths(sample, page=2, box_mm=[200, 150, 250, 200])["paths"] == []
+
+
+def test_cli_pdf_paths_box(sample, capsys):
+    assert main(["pdf-paths", str(sample), "--page", "2", "--box", "95,45,130,70"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["paths"]) == 1
+
+
+def test_a_line_crossing_a_small_box_counts_though_both_ends_are_outside(sample):
+    # The black line runs (25.4, 25.4) -> (76.2, 25.4) mm; a 0.2 mm box sits on it.
+    got = pdf.vector_paths(sample, page=2, box_mm=[50.0, 25.3, 50.2, 25.5])["paths"]
+    assert len(got) == 1 and got[0]["stroke"] == [0.0, 0.0, 0.0]

@@ -12,7 +12,7 @@ outline segments and notches added 2026-12-12). Synthetic generator renders one 
 ## Next session
 
 1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
-2. Vector crop, then calibrate the Caudron sheet in balsa-plans (below).
+2. Calibrate the Caudron sheet in balsa-plans with `measure-line` and `calibrate`.
 
 ## Next
 
@@ -38,7 +38,8 @@ fits (owner, 2026-12-11). Order:
 - [ ] Calibrate a real plan: Caudron (30" (762 mm) stated span) in balsa-plans.
 - [x] Crop tool (2026-12-12): `bv crop` resamples a sheet-px box to square paper-mm pixels,
       deskewed, and reports crop px → sheet px and → paper mm. Raster sheets only.
-- [ ] Vector crop: the paths inside a page-mm box, for the vector fast path.
+- [x] Vector crop (2026-12-12): `bv pdf-paths --box` keeps the paths that pass through a
+      page-mm box.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
 - [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.

@@ -39,6 +39,7 @@ def build_parser():
     paths = sub.add_parser("pdf-paths", help="a page's vector paths in page mm")
     paths.add_argument("pdf")
     paths.add_argument("--page", type=int, required=True, help="page number, from 1")
+    paths.add_argument("--box", help="x0,y0,x1,y1 in page mm: only paths through it")
     cal = sub.add_parser("calibrate", help="fit per-axis mm per px from reference dimensions")
     cal.add_argument("references", help='JSON file: {"references": [...], "rotation_deg"?}')
     cal.add_argument("--rotation-deg", type=float, help="sheet skew; overrides the file")
@@ -125,7 +126,11 @@ def _pdf(args):
         elif args.command == "pdf-extract":
             _emit(pdf.extract_image(args.pdf, args.page, args.out, index=args.image))
         else:
-            _emit(pdf.vector_paths(args.pdf, args.page))
+            box = _floats(args.box, 4, "box") if args.box else None
+            _emit(pdf.vector_paths(args.pdf, args.page, box_mm=box))
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
     except pdf.IntakeError as e:
         _emit({"error": {"code": e.code, "message": e.message}})
         return 1

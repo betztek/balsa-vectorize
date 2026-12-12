@@ -5,6 +5,7 @@ page's top-left corner, x right, y down. Image pixels: origin at the image's top
 corner, x right, y down.
 """
 
+import itertools
 import math
 from pathlib import Path
 
@@ -225,8 +226,47 @@ def _rgb(c):
     return None if c is None else [float(v) for v in c]
 
 
-def vector_paths(path, page):
-    """Every drawn path on a page as subpaths in page mm, with stroke, fill and width."""
+def _line_hits_box(p, q, box):
+    """Liang-Barsky: does segment p-q meet the box?"""
+    x0, y0, x1, y1 = box
+    t0, t1 = 0.0, 1.0
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    for d, lo, hi in ((dx, x0 - p[0], x1 - p[0]), (dy, y0 - p[1], y1 - p[1])):
+        if d == 0:
+            if lo > 0 or hi < 0:
+                return False
+            continue
+        a, b = lo / d, hi / d
+        if a > b:
+            a, b = b, a
+        t0, t1 = max(t0, a), min(t1, b)
+        if t0 > t1:
+            return False
+    return True
+
+
+def _touches(sub, box):
+    """True if the subpath passes through the box. Cubics are flattened to 64 chords."""
+    from balsa_vectorize.geometry import cubic_point
+
+    prev = sub["start"]
+    for seg in sub["segments"]:
+        if seg["type"] == "cubic":
+            pts = [cubic_point(prev, seg["c1"], seg["c2"], seg["to"], k / 64)
+                   for k in range(65)]
+        else:
+            pts = [prev, seg["to"]]
+        if any(_line_hits_box(a, b, box) for a, b in itertools.pairwise(pts)):
+            return True
+        prev = seg["to"]
+    return False
+
+
+def vector_paths(path, page, box_mm=None):
+    """Every drawn path on a page as subpaths in page mm, with stroke, fill and width.
+
+    With `box_mm` [x0, y0, x1, y1], only subpaths that pass through the box (vector crop).
+    """
     doc = _open(path)
     pg = _page(doc, page)
     paths = []
@@ -237,10 +277,12 @@ def vector_paths(path, page):
             "width_mm": _mm(d["width"]) if d.get("width") is not None else None,
         }
         for s in _subpaths(d):
-            paths.append({**style, **s})
+            if box_mm is None or _touches(s, box_mm):
+                paths.append({**style, **s})
     return {
         "file": str(path),
         "page": page,
         "size_mm": [_mm(pg.rect.width), _mm(pg.rect.height)],
+        "box_mm": box_mm,
         "paths": paths,
     }
