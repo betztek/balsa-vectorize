@@ -12,7 +12,7 @@ outline segments and notches added 2026-12-12). Synthetic generator renders one 
 ## Next session
 
 1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
-2. Measuring tools for calibration references, then vector crop (below).
+2. Vector crop, then calibrate the Caudron sheet in balsa-plans (below).
 
 ## Next
 
@@ -32,8 +32,10 @@ fits (owner, 2026-12-11). Order:
 - [x] Calibration fit (2026-12-12): `bv calibrate` fits per-axis mm per px from reference
       endpoints, removes a stated skew, reports residuals; one-axis references fall back to
       one scale, flagged.
-- [ ] Measuring tools for calibration input: snap a reference's endpoints to the drawn line
-      (scan) or path (vector); estimate sheet skew from long straight lines.
+- [x] Measuring tool (2026-12-12): `bv measure-line` fits one drawn straight line in a box
+      (endpoints, angle, skew from the nearest axis, thickness), ignoring specks. Gives
+      calibration references and sheet skew from tool output.
+- [ ] Calibrate a real plan: Caudron (30" (762 mm) stated span) in balsa-plans.
 - [x] Crop tool (2026-12-12): `bv crop` resamples a sheet-px box to square paper-mm pixels,
       deskewed, and reports crop px → sheet px and → paper mm. Raster sheets only.
 - [ ] Vector crop: the paths inside a page-mm box, for the vector fast path.

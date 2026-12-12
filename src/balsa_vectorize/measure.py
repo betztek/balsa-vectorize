@@ -58,7 +58,7 @@ def measure_line(sheet, box_px):
         raise MeasureError("not_found", f"no such file: {sheet}")
     img = Image.open(sheet).convert("L")
     w, h = img.size
-    u0, v0, u1, v1 = (int(round(x)) for x in box_px)
+    u0, v0, u1, v1 = (round(x) for x in box_px)
     u0, v0, u1, v1 = max(u0, 0), max(v0, 0), min(u1, w), min(v1, h)
     if u1 <= u0 or v1 <= v0:
         raise MeasureError("bad_box", f"box {box_px} misses the {w} x {h} px sheet")
