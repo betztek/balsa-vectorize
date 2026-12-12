@@ -81,7 +81,7 @@ After the Phase 1 gate (physical):
 - 2026-12-12 Synthetic degradation (`--preset old-print`), truth.yaml.
 - 2026-12-12 Contour error metric, notch check, `bv compare`; decision log started.
 - 2026-12-12 Synthetic rib R1 generator (`bv synth-rib`) and part-model defaults.
-- 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos
-  (CLAUDE.md → Environment quirks).
+- 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos; proven
+  on a fresh project-thread container (CLAUDE.md → Environment quirks).
 - 2026-12-11 Design rationale written to `docs/DESIGN.md`.
 - 2026-12-11 Repo created, MIT license, Claude GitHub App installed, branch auto-delete on (owner).
