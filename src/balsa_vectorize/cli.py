@@ -29,7 +29,52 @@ def build_parser():
     synth = sub.add_parser("synth-rib", help="write synthetic rib R1: plan.yaml, sheet PNG, part")
     synth.add_argument("--out", required=True, help="plan directory to write")
     synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
+    imp = sub.add_parser(
+        "import-dxf", help="read a third-party DXF into reference part files (part-model.md)"
+    )
+    imp.add_argument("dxf", help="DXF file to read")
+    imp.add_argument("--out", required=True, help="directory for the part files")
+    imp.add_argument("--units", help="drawing units when the file has no $INSUNITS (in, mm, ...)")
+    imp.add_argument("--tol-mm", type=float, default=0.05, help="gap closed when chaining (mm)")
+    imp.add_argument("--prefix", default="p", help="part id prefix (default p)")
+    imp.add_argument(
+        "--bridge-mm", type=float, default=0.0, help="bridge holding tabs up to this long (mm)"
+    )
+    imp.add_argument(
+        "--sheet-border",
+        action="store_true",
+        help="drop outermost rectangles that hold parts (parts-sheet edges)",
+    )
     return parser
+
+
+def _import_dxf(args):
+    from pathlib import Path
+
+    from balsa_vectorize.dxf_import import DxfImportError, import_dxf
+
+    try:
+        result = import_dxf(
+            Path(args.dxf),
+            units=args.units,
+            tol_mm=args.tol_mm,
+            prefix=args.prefix,
+            sheet_border=args.sheet_border,
+            bridge_mm=args.bridge_mm,
+        )
+    except DxfImportError as exc:
+        _emit({"error": {"code": exc.code, "message": str(exc)}})
+        return 1
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for part in result["parts"]:
+        (out / f"{part['id']}.json").write_text(json.dumps(part, indent=2) + "\n")
+    report = dict(result, parts=[p["id"] for p in result["parts"]])
+    report["holes"] = sum(f["type"] == "hole" for p in result["parts"] for f in p["features"])
+    report["labels"] = {p["id"]: p["label"] for p in result["parts"] if p["label"]}
+    report["out"] = str(out)
+    _emit(report)
+    return 0
 
 
 def _synth_rib(args):
@@ -58,6 +103,8 @@ def main(argv=None):
         return 0
     if args.command == "synth-rib":
         return _synth_rib(args)
+    if args.command == "import-dxf":
+        return _import_dxf(args)
     parser.print_help(sys.stderr)
     return 1
 

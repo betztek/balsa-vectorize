@@ -47,14 +47,15 @@ swaps) depend on this.
 | `outline` | closed path in mm, part-local coordinates: lines, arcs, cubic splines |
 | `features` | list of typed features, below |
 | `provenance` | `sheet` id, `transform` (sheet px → part mm, below), `crop_px` `[u0, v0, u1, v1]`, `tool`, `version` |
-| `status` | `traced` → `verified` → `approved` (only the owner sets `approved`); `generated` for synthetic ground truth |
+| `status` | `traced` → `verified` → `approved` (only the owner sets `approved`); `generated` for synthetic ground truth; `reference` for a part imported from a third-party CAD file (below) |
 | `flags` | open questions, e.g. "outline hidden under hatching at TE" |
 
 Feature types (start small, add when a real plan needs one):
 
 - `notch`: on an outline edge; `mates` (material or part id), `edge`, `position_mm`,
   `depth_mm` (below). Width is computed: mated thickness + fit. Never stored as a number.
-- `hole`: centre, diameter or outline; `purpose` (lightening, dowel, wire).
+- `hole`: `center` and `diameter_mm` for a circle, else `outline` (same format as the part
+  outline, counterclockwise); `purpose` (lightening, dowel, wire), `null` when unknown.
 - `slot`: internal through-slot; `mates`, length.
 - `mark`: engrave-only line or text (rib position, part label).
 
@@ -104,6 +105,30 @@ Pixel coordinates are continuous, origin at the top-left corner of the top-left 
 right, y down; pixel (i, j) covers [i, i+1) × [j, j+1). `provenance.transform` maps sheet
 px to part mm as a 2×3 affine matrix `[[a, b, c], [d, e, f]]`: x = a·u + b·v + c,
 y = d·u + e·v + f.
+
+## Reference parts (imported)
+
+Parts read from a third-party DXF (a plan's CAD file or laser file) by `bv import-dxf`.
+They are ground truth to compare traced parts against; they live in the private plans repo
+only, like the plans they come from (assumed, 2026-12-12).
+
+- `status`: `reference`. Only the owner may approve one for cutting, as with any part.
+- `provenance`: `{source, kind: "dxf", units, transform, entities, tool, version}`.
+  `source`: file name. `units`: `{name, mm_per_unit, from: file|caller}`; a file without
+  `$INSUNITS` needs the caller to state its units, never a guess. `transform`: 2×3 affine
+  from DXF drawing units to part mm (scale, then translate so the outline's bounding box
+  starts at 0, 0). `entities`: DXF handles the outline came from.
+- Coordinates: orientation as drawn in the DXF; origin at the bounding box's lower-left
+  corner (stated in `flags`). Ribs are not yet turned to the rib rule above.
+- `label`: the one TEXT/MTEXT inside the outline, else `null`. Other text inside becomes
+  `mark` features.
+- Loops close only within a stated tolerance (default 0.05 mm); open paths are reported,
+  never forced shut. A loop inside a part is a hole; a loop inside a hole is a new part.
+- Laser files leave holding tabs (short uncut gaps). Only when asked (`bridge_mm`) a gap up
+  to that length is bridged with a straight line, and only where it continues the path on
+  both sides (within 10°). The count and longest bridge are reported.
+- Parts-sheet edges (outermost rectangles holding parts) are dropped only when asked
+  (`sheet_border`); their sizes are reported.
 
 ## Generated, not traced
 

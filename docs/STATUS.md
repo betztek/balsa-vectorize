@@ -73,6 +73,11 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 DXF import (`bv import-dxf`): a plan's CAD or laser DXF → reference part files
+  (`status: reference`) to compare traced parts against. Lines, arcs, bulged polylines,
+  splines, ellipses, blocks; holes, labels, units from `$INSUNITS` or the caller; holding
+  tabs and parts-sheet edges on request. New dependency: ezdxf (MIT). Tried on three
+  private plans' files: 128, 77 and 147 parts.
 - 2026-12-12 Synthetic rib R1 generator (`bv synth-rib`) and part-model defaults.
 - 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos; proven
   on a fresh project-thread container (CLAUDE.md → Environment quirks).

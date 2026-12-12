@@ -9,7 +9,7 @@ description = "Tools for turning scanned balsa plans into laser-ready vector par
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["pillow>=10", "pyyaml>=6"]
+dependencies = ["ezdxf>=1.4", "pillow>=10", "pyyaml>=6"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
