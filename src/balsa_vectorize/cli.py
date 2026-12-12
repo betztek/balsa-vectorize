@@ -49,7 +49,24 @@ def build_parser():
     cr.add_argument("--rotation-deg", type=float, default=0.0, help="sheet skew")
     cr.add_argument("--out-mm-per-px", type=float, help="output resolution (default: finer axis)")
     cr.add_argument("--out", required=True, help="crop PNG to write")
+    ml = sub.add_parser("measure-line", help="endpoints, angle and skew of a drawn straight line")
+    ml.add_argument("sheet", help="sheet image (PNG/JPEG)")
+    ml.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px round the line")
     return parser
+
+
+def _measure_line(args):
+    from balsa_vectorize.measure import MeasureError, measure_line
+
+    try:
+        _emit(measure_line(args.sheet, _floats(args.box, 4, "box")))
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    except MeasureError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
 
 
 def _floats(text, n, name):
@@ -141,6 +158,8 @@ def main(argv=None):
         return 0
     if args.command == "synth-rib":
         return _synth_rib(args)
+    if args.command == "measure-line":
+        return _measure_line(args)
     if args.command == "crop":
         return _crop(args)
     if args.command == "calibrate":
