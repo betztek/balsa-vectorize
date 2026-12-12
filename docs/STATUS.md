@@ -13,10 +13,9 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 
 ## Next session
 
-1. Notch detector: find notches on a fitted outline, emit typed `notch` features and the
-   un-notched outline; check them with `bv compare`.
-2. Holes in the tracer (lightening holes inside a part).
-3. Try the tracer on real crops from balsa-plans PR 9 (Caudron formers, L-29 ribs).
+1. Holes in the tracer (lightening holes inside a part).
+2. Try the tracer on real crops from balsa-plans PR 9 (Caudron formers, L-29 ribs).
+3. Noise-adaptive fit tolerance, so worn straight lines come out as one line.
 2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
    native dpi); extract the scan at native resolution without re-rendering.
 
@@ -46,7 +45,8 @@ fits (owner, 2026-12-11). Order:
       Done for outer outlines (2026-12-12): sheet image → centreline per part (sub-pixel,
       breaks bridged) → lines/arcs/cubics in mm with sharp corners (`bv trace --fit`).
       Synthetic: clean ≤ 0.1 mm, old-print ≤ 0.25 mm. Next: holes; real plans.
-- [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
+- [x] Notch detector (2026-12-12): fitted outline → un-notched outline + `notch` features,
+      matched to materials (`across` too); unmatched widths flagged. `bv trace --plan`.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig.
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
@@ -85,6 +85,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Notch detector.
 - 2026-12-12 Segment fitting, sub-pixel tracing, exact synthetic renderer.
 - 2026-12-12 Trace v0 (raw centreline outlines), scipy + scikit-image.
 - 2026-12-12 Former F1, holes, two-part synthetic sheet (`bv synth-sheet`).

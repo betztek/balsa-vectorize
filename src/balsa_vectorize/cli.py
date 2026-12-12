@@ -41,6 +41,7 @@ def build_parser():
     tr.add_argument(
         "--transform", help="sheet px -> part mm, JSON 2x3 [[a,b,c],[d,e,f]]; needed with --fit"
     )
+    tr.add_argument("--plan", help="plan.yaml: with --fit, find notches and match materials")
     cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
@@ -70,6 +71,8 @@ def _compare(args):
 
 
 def _trace(args):
+    from pathlib import Path
+
     import numpy as np
     from PIL import Image
 
@@ -93,9 +96,23 @@ def _trace(args):
         def to_mm(pts):
             return np.asarray(pts, dtype=float) @ t[:, :2].T + t[:, 2]
 
+        plan = None
+        if args.plan:
+            import yaml
+
+            plan = yaml.safe_load(Path(args.plan).read_text())
         for o in outlines:
             untrusted = [q for b in o["bridges_px"] for q in to_mm(b)]
             o["outline"] = fit_outline(to_mm(o["outline_px"]), untrusted=untrusted)
+            if plan is not None:
+                from balsa_vectorize.notch import detect_notches
+
+                found = detect_notches(o["outline"], plan)
+                o["outline"], o["notches"], o["flags"] = (
+                    found["outline"],
+                    found["notches"],
+                    found["flags"],
+                )
     _emit({"dpi": dpi, "outlines": outlines})
     return 0
 

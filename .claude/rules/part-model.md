@@ -99,6 +99,8 @@ edge, y up. Other parts state their origin in `flags` until they get a rule of t
 - `across` (optional): which side of the mated strip crosses the notch, `thickness`
   (default, a spar on edge) or `width` (a spar laid flat). `docs/DECISIONS.md`, 2026-12-12.
 - Width = that side of the mated material (`measured_*` when set, else nominal) + fit.
+- A traced notch whose width matches no material has `mates: null` and
+  `measured_width_mm`, and its part carries a flag, until a person picks the material.
 
 ## Fit and kerf
 

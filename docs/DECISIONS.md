@@ -176,3 +176,16 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   straight edge into very flat arcs (accurate, but not one line). A tolerance adapted to
   the drawing's measured noise would fix that; not done yet.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Notch detector
+
+- Decision: a notch is three near-straight segments (each within 0.1 mm of its chord): a
+  wall in along the inward normal, a floor along the edge, a wall out, each within 12°,
+  the shorter wall at least 60% of the longer. They become the mouth line, merged with
+  collinear neighbours into one edge. Width matches a material's thickness, or width
+  (sets `across: width`), plus fit, within 0.15 mm (0.006").
+- A notch matching no material gets `mates: null`, `measured_width_mm` and a flag. That
+  stores a width, against part-model.md's rule, but only on a flagged notch, so a person
+  can see what was measured and decide; it never reaches a cut file unresolved.
+- Ties go to `thickness`. Notches on curves aren't detected (part-model: line edges only).
+- Status: Claude, owner review pending.
