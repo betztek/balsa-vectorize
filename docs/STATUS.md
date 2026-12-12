@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-11
+Updated: 2026-12-12
 
 ## Now
 
@@ -64,9 +64,6 @@ After the Phase 1 gate (physical):
       bigger than your largest plan each side, markers printed matte and spray-glued around
       the border, a cover sheet (poster-frame glass or ⅛" (3 mm) acrylic), two side lights,
       an overhead phone mount or rail. Details: `docs/DESIGN.md` → Capture.
-- [ ] Optional, when installs get slow: ask a Claude Code session to set the cloud
-      environment's setup script to run `scripts/setup.sh`, and record whether it worked
-      in CLAUDE.md → Environment quirks.
 - [ ] Review the part model (`.claude/rules/part-model.md`): approve or change.
 
 ## Dead ends
@@ -75,5 +72,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos
+  (CLAUDE.md → Environment quirks).
 - 2026-12-11 Design rationale written to `docs/DESIGN.md`.
 - 2026-12-11 Repo created, MIT license, Claude GitHub App installed, branch auto-delete on (owner).
