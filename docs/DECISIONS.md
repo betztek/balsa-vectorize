@@ -74,3 +74,12 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   lets a check go back to the original pixels. Revisit if the trace error metric shows
   resampling costs accuracy.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Where is a part's drawing located before it is traced?
+
+- Options: (A) part files with no outline yet; (B) a `regions` list in plan.yaml.
+- Decision: B (`.claude/rules/part-model.md` → plan.yaml).
+- Why: a part file's outline must come from the tracer, so an outline-less part file would
+  be half a part. Regions hold Claude's segmentation (label, box, material, qty) and feed
+  `bv crop` and the tracer. First use: balsa-plans Caudron formers and L-29 ribs.
+- Status: Claude, owner review pending.

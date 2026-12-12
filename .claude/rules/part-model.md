@@ -35,6 +35,10 @@ swaps) depend on this.
   `{mm_per_px: [x, y], rotation_deg, isotropic, references, flags}`, `references` being
   the reference dimensions it was fitted to, each `{label, expected_mm, p0_px, p1_px}`
   (Calibration). On a vector sheet, "px" are page mm.
+- `regions`: where each part is drawn, before it is traced: `{id, label, sheet, box_px |
+  box_mm, material, qty}`. Claude's segmentation (a judgment, not a measurement); the
+  input for `bv crop` and the tracer. `material` may be the plan's wording until
+  `materials` exists.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
 - `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch
