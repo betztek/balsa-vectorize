@@ -90,9 +90,9 @@ edge, y up. Other parts state their origin in `flags` until they get a rule of t
   is an error until a plan needs one.
 - `position_mm`: distance along the edge from its start to the notch centre line.
 - `depth_mm`: normal to the edge, into the part.
-- Width = mated material's `nominal_thickness_mm` (or `measured_thickness_mm` when set) +
-  fit. For a rectangular spar, which side crosses the notch is an open question (assumed:
-  thickness); synthetic plans use square spars so it doesn't matter yet.
+- `across` (optional): which side of the mated strip crosses the notch, `thickness`
+  (default, a spar on edge) or `width` (a spar laid flat). `docs/DECISIONS.md`, 2026-12-12.
+- Width = that side of the mated material (`measured_*` when set, else nominal) + fit.
 
 ## Fit and kerf
 

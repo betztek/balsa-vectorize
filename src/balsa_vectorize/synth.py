@@ -12,8 +12,8 @@ from pathlib import Path
 import yaml
 
 from balsa_vectorize import __version__
-from balsa_vectorize.geometry import bbox, cut_notches, flatten
-from balsa_vectorize.part import notch_width
+from balsa_vectorize.geometry import bbox, flatten
+from balsa_vectorize.part import outline_polyline
 from balsa_vectorize.render import LINE_MM, MM_PER_IN, render_polylines
 
 MARGIN_MM = 10.0
@@ -79,16 +79,6 @@ def rib_r1():
     }
 
 
-def notched_polyline(part, plan):
-    o = part["outline"]
-    notches = [
-        (f["edge"], f["position_mm"], f["depth_mm"], notch_width(f, plan))
-        for f in part["features"]
-        if f["type"] == "notch"
-    ]
-    return flatten(o["start"], cut_notches(o["start"], o["segments"], notches))
-
-
 def write_rib_plan(out_dir, dpi=300):
     out_dir = Path(out_dir)
     (out_dir / "sheets").mkdir(parents=True, exist_ok=True)
@@ -146,7 +136,7 @@ def write_rib_plan(out_dir, dpi=300):
         return ((p[0] - x0 + MARGIN_MM) * px_per_mm, (y1 - p[1] + MARGIN_MM) * px_per_mm)
 
     sheet = out_dir / plan["sheets"][0]["file"]
-    image = render_polylines([notched_polyline(part, plan)], size, dpi, mm_to_px)
+    image = render_polylines([outline_polyline(part, plan)], size, dpi, mm_to_px)
     image.save(sheet, dpi=(dpi, dpi))
     plan_path = out_dir / "plan.yaml"
     plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))

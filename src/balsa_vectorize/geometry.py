@@ -2,8 +2,9 @@
 
 import math
 
-# Flattening step along a curve, mm. Chord error is far below a 300 dpi pixel (0.085 mm).
-STEP_MM = 0.05
+# Flattening: largest gap between a curve and its chords, mm. Far below a 300 dpi pixel
+# (0.085 mm) and below anything a laser cuts.
+TOL_MM = 0.001
 
 
 def _lerp(a, b, t):
@@ -52,13 +53,20 @@ def segment_points(p0, seg):
         return [end]
     if kind == "cubic":
         c1, c2 = tuple(seg["c1"]), tuple(seg["c2"])
-        n = max(8, math.ceil((_dist(p0, c1) + _dist(c1, c2) + _dist(c2, end)) / STEP_MM))
+        # |B''| <= 6 L with L the larger second difference of the control points, and a chord
+        # over a t-step h strays at most h^2/8 * |B''|: n = sqrt(0.75 L / tol) steps.
+        second = max(
+            math.hypot(p0[0] - 2 * c1[0] + c2[0], p0[1] - 2 * c1[1] + c2[1]),
+            math.hypot(c1[0] - 2 * c2[0] + end[0], c1[1] - 2 * c2[1] + end[1]),
+        )
+        n = max(8, math.ceil(math.sqrt(0.75 * second / TOL_MM)))
         return [cubic_point(p0, c1, c2, end, i / n) for i in range(1, n)] + [end]
     if kind == "arc":
         r = seg["radius"]
         c = arc_center(p0, end, r, seg["ccw"], seg.get("large", False))
         a0, sweep = arc_sweep(p0, end, c, seg["ccw"])
-        n = max(8, math.ceil(abs(sweep) * r / STEP_MM))
+        # A chord of angle a strays r(1 - cos(a/2)) from the arc.
+        n = max(8, math.ceil(abs(sweep) / (2 * math.acos(max(-1.0, 1 - TOL_MM / r)))))
         pts = [
             (c[0] + r * math.cos(a0 + sweep * i / n), c[1] + r * math.sin(a0 + sweep * i / n))
             for i in range(1, n)

@@ -29,7 +29,31 @@ def build_parser():
     synth = sub.add_parser("synth-rib", help="write synthetic rib R1: plan.yaml, sheet PNG, part")
     synth.add_argument("--out", required=True, help="plan directory to write")
     synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
+    cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
+    cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
+    cmp.add_argument("--truth", required=True, help="ground-truth part file")
+    cmp.add_argument("--traced", required=True, help="traced part file")
     return parser
+
+
+def _compare(args):
+    from pathlib import Path
+
+    import yaml
+
+    from balsa_vectorize.metrics import compare_notches, contour_error
+    from balsa_vectorize.part import outline_polyline
+
+    plan = yaml.safe_load(Path(args.plan).read_text())
+    truth = json.loads(Path(args.truth).read_text())
+    traced = json.loads(Path(args.traced).read_text())
+    _emit(
+        {
+            "contour": contour_error(outline_polyline(traced, plan), outline_polyline(truth, plan)),
+            "notches": compare_notches(traced, truth, plan),
+        }
+    )
+    return 0
 
 
 def _synth_rib(args):
@@ -58,6 +82,8 @@ def main(argv=None):
         return 0
     if args.command == "synth-rib":
         return _synth_rib(args)
+    if args.command == "compare":
+        return _compare(args)
     parser.print_help(sys.stderr)
     return 1
 

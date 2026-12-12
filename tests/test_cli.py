@@ -35,3 +35,16 @@ def test_synth_rib_writes_plan_and_reports_paths_as_json(tmp_path):
     for key in ("plan", "sheet"):
         assert (tmp_path / out[key]).is_file()
     assert [(tmp_path / p).is_file() for p in out["parts"]] == [True]
+
+
+def test_compare_scores_a_part_against_itself_as_exact(tmp_path):
+    assert run_cli("synth-rib", "--out", str(tmp_path)).returncode == 0
+    part = str(tmp_path / "parts" / "r1.json")
+    result = run_cli(
+        "compare", "--plan", str(tmp_path / "plan.yaml"), "--truth", part, "--traced", part
+    )
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["contour"]["max_mm"] < 1e-9
+    assert len(out["notches"]["pairs"]) == 2
+    assert out["notches"]["missing"] == [] and out["notches"]["extra"] == []

@@ -7,11 +7,12 @@ Updated: 2026-12-12
 Repo set up: package skeleton, `bv` command line, CI (`ci-ok`), part model draft in
 `.claude/rules/part-model.md` (proposed, owner review pending; defaults for coordinates,
 outline segments and notches added 2026-12-12). Synthetic generator renders one clean rib
-(`bv synth-rib`). No vectorizing code yet.
+(`bv synth-rib`); `bv compare` scores a traced part against ground truth. No vectorizing
+code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner review).
 
 ## Next session
 
-1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
+1. Synthetic degradation (Phase 0, below).
 2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
    native dpi); extract the scan at native resolution without re-rendering.
 
@@ -24,8 +25,8 @@ fits (owner, 2026-12-11). Order:
       cubic segments, two spar notches, PNG at a stated dpi, plan.yaml + part file.
 - [ ] Phase 0: synthetic degradation. More ribs/formers, then degrade them (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
       tone). Output: image + ground-truth part files. This is the public test suite.
-- [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
-      and ground truth) and a notch-width check.
+- [x] Phase 0: contour error metric (symmetric mean and max, mm) and notch check (centre,
+      width, depth, angle; missing and extra notches), `bv compare` (2026-12-12).
 - [ ] PDF intake: page inventory (vector vs embedded scan, dpi); native-resolution scan
       extraction; vector path extraction for the fast path. Pick the best library; a
       permissive license only breaks ties (CLAUDE.md → Dependencies). Candidates:
@@ -73,6 +74,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Contour error metric, notch check, `bv compare`; decision log started.
 - 2026-12-12 Synthetic rib R1 generator (`bv synth-rib`) and part-model defaults.
 - 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos
   (CLAUDE.md → Environment quirks).
