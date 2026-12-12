@@ -8,7 +8,8 @@ Conventions: betztek/dev-conventions `CONVENTIONS.md`. This file wins where they
 
 ## Session start
 
-1. `git pull`. Read `docs/STATUS.md`.
+1. `git pull`. Run `scripts/setup.sh` (idempotent; project threads skip repo hooks, so
+   this is how they get dependencies). Read `docs/STATUS.md`.
 2. List open PRs: `gh api 'repos/betztek/balsa-vectorize/pulls?state=open' --jq '.[]|[.number,.title]|@tsv'`.
    Report each, with its `ci-ok` state on the current head, before other work.
    Never merge one without the owner's ask.
@@ -87,5 +88,6 @@ item updates it in the same commit. No status in this file.
 ## Environment quirks
 
 - `gh pr …` and other GraphQL `gh` commands are refused in cloud sessions. Use `gh api repos/betztek/balsa-vectorize/…` (REST).
-- Claude Code project threads don't run `.claude/settings.json` hooks. The project's cloud
-  environment setup script must run `scripts/setup.sh` instead.
+- Claude Code project threads don't run `.claude/settings.json` hooks, so session start runs
+  `scripts/setup.sh` itself. Environments can only be edited in the claude.ai UI; move installs
+  into the environment's setup script only if they get slow (it is cached, this is not).

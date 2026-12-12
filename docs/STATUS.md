@@ -33,8 +33,6 @@ No vectorizing code yet.
 ## Owner
 
 - [ ] Review the part model (`.claude/rules/part-model.md`): approve or change.
-- [ ] For Claude Code project threads: set the cloud environment's setup script to run
-      `scripts/setup.sh` (project threads don't run repo hooks).
 
 ## Dead ends
 
