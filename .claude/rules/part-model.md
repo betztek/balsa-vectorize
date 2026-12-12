@@ -32,8 +32,9 @@ swaps) depend on this.
   (from 1) and, for a scan page, `image` (the xref `bv pdf-inventory` reports); tools
   extract the image at native resolution on demand, so no derived copy is committed.
   `kind`: `scan` (default) or `vector`; a vector sheet has no pixels and works in page mm. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
-  `{mm_per_px: [x, y], rotation_deg, references}`, `references` being the reference
-  dimensions it was fitted to, each `{label, expected_mm, p0_px, p1_px}` (Calibration).
+  `{mm_per_px: [x, y], rotation_deg, isotropic, references, flags}`, `references` being
+  the reference dimensions it was fitted to, each `{label, expected_mm, p0_px, p1_px}`
+  (Calibration). On a vector sheet, "px" are page mm.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
 - `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch
