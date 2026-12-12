@@ -12,7 +12,7 @@ outline segments and notches added 2026-12-12). Synthetic generator renders one 
 ## Next session
 
 1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
-2. Crop tool, then measuring tools for calibration references (below).
+2. Measuring tools for calibration references, then vector crop (below).
 
 ## Next
 
@@ -34,7 +34,9 @@ fits (owner, 2026-12-11). Order:
       one scale, flagged.
 - [ ] Measuring tools for calibration input: snap a reference's endpoints to the drawn line
       (scan) or path (vector); estimate sheet skew from long straight lines.
-- [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
+- [x] Crop tool (2026-12-12): `bv crop` resamples a sheet-px box to square paper-mm pixels,
+      deskewed, and reports crop px → sheet px and → paper mm. Raster sheets only.
+- [ ] Vector crop: the paths inside a page-mm box, for the vector fast path.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
 - [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.

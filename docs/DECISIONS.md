@@ -61,3 +61,16 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   flag reminds the reviewer that y may be off by the paper's extra shrink (about 1%,
   estimate). The flag goes into plan.yaml with the calibration, so it isn't lost.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Crop: resample to paper mm, or cut raw sheet pixels?
+
+- Options: (A) cut the sheet's pixels as they are and record the box; (B) resample to
+  square pixels in paper mm, axis-aligned with the deskewed paper, and record the transforms.
+- Decision: B, bicubic, default output resolution the finer of the two axes (no detail
+  lost). A box partly off the sheet is clipped and flagged; a box wholly off is an error.
+- Why: the tracer and the notch detector then measure in true paper mm in every direction,
+  with no per-axis correction inside them. Resampling softens edges by a fraction of a
+  pixel (0.03 mm at 200 dpi, estimate); the transforms stay exact, and `crop_px_to_sheet_px`
+  lets a check go back to the original pixels. Revisit if the trace error metric shows
+  resampling costs accuracy.
+- Status: Claude, owner review pending.

@@ -42,7 +42,41 @@ def build_parser():
     cal = sub.add_parser("calibrate", help="fit per-axis mm per px from reference dimensions")
     cal.add_argument("references", help='JSON file: {"references": [...], "rotation_deg"?}')
     cal.add_argument("--rotation-deg", type=float, help="sheet skew; overrides the file")
+    cr = sub.add_parser("crop", help="crop a sheet region to square pixels in paper mm")
+    cr.add_argument("sheet", help="sheet image (PNG/JPEG), e.g. from pdf-extract")
+    cr.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px")
+    cr.add_argument("--mm-per-px", required=True, help="sx,sy from calibrate")
+    cr.add_argument("--rotation-deg", type=float, default=0.0, help="sheet skew")
+    cr.add_argument("--out-mm-per-px", type=float, help="output resolution (default: finer axis)")
+    cr.add_argument("--out", required=True, help="crop PNG to write")
     return parser
+
+
+def _floats(text, n, name):
+    try:
+        vals = [float(x) for x in text.split(",")]
+    except ValueError:
+        vals = []
+    if len(vals) != n:
+        raise ValueError(f"--{name} needs {n} comma-separated numbers, got {text!r}")
+    return vals
+
+
+def _crop(args):
+    from balsa_vectorize.crop import CropError, crop
+
+    try:
+        box = _floats(args.box, 4, "box")
+        scale = _floats(args.mm_per_px, 2, "mm-per-px")
+        _emit(crop(args.sheet, box, scale, args.out, rotation_deg=args.rotation_deg,
+                   out_mm_per_px=args.out_mm_per_px))
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    except CropError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
 
 
 def _calibrate(args):
@@ -107,6 +141,8 @@ def main(argv=None):
         return 0
     if args.command == "synth-rib":
         return _synth_rib(args)
+    if args.command == "crop":
+        return _crop(args)
     if args.command == "calibrate":
         return _calibrate(args)
     if args.command in ("pdf-inventory", "pdf-extract", "pdf-paths"):
