@@ -74,3 +74,16 @@ def test_trace_outputs_one_outline_per_part(tmp_path):
     assert out["dpi"] == 300  # read from the PNG
     assert len(out["outlines"]) == 2
     assert all(len(o["outline_px"]) > 100 for o in out["outlines"])
+
+
+def test_trace_fit_gives_part_model_outlines_in_mm(tmp_path):
+    assert run_cli("synth-rib", "--out", str(tmp_path)).returncode == 0
+    part = json.loads((tmp_path / "parts" / "r1.json").read_text())
+    transform = json.dumps(part["provenance"]["transform"])
+    result = run_cli(
+        "trace", str(tmp_path / "sheets" / "sheet1.png"), "--fit", "--transform", transform
+    )
+    assert result.returncode == 0, result.stderr
+    (o,) = json.loads(result.stdout)["outlines"]
+    xs = [s["to"][0] for s in o["outline"]["segments"]]
+    assert min(xs) < 1.0 and 149.0 < max(xs) < 151.0  # R1: chord 150 mm from the LE

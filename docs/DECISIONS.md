@@ -140,3 +140,39 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Why: scikit-image's `find_contours` gives sub-pixel level sets; OpenCV's contours are
   whole-pixel. Both are standard and well maintained.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Generator fix: Pillow's wide lines were off the ground truth
+
+- Found: Pillow's `line(width=…)` drew strokes up to 0.33 px (0.028 mm) off the true line,
+  depending on direction. Every image test inherited that error.
+- Decision: draw strokes by exact coverage (distance from each pixel centre to the stroke,
+  one-pixel ramp). Measured offset now at most 0.035 px. No supersampling needed.
+- Status: Claude; a bug fix, no review needed beyond the PR.
+
+## 2026-12-12 Tracer threshold and sub-pixel edges
+
+- Found: Otsu's threshold sat high on clean sheets, so a 48%-covered pixel counted as ink
+  and every edge moved ~0.5 px outward. With that fixed, each straight edge still had a
+  fixed sub-pixel error of up to ±0.5 px from where it fell on the pixel grid.
+- Decision: threshold halfway between paper grey (median) and ink grey (darkest tenth of
+  the ink class). Then, per part, upsample the grey crop 4× (bilinear, pixel areas
+  aligned) and take the distance transform there. Measured bias: under 0.01 mm clean,
+  ~0.02 mm old-print.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 Segment fitting
+
+- Decision: corners by sharpness (turn within 0.6 mm vs within 1.2 mm), placed where lines
+  fitted beside them intersect; spans between corners as a line, else an arc, else the
+  longest line or arc inside and recurse, else cubics (Schneider). Tolerance 0.05 mm.
+  A fit may leave out short runs (each ≤ 1.5 mm, together < 20%) so a bridged break
+  doesn't force segments. Corners closer than 0.8 mm merge; spans under 1.5 mm are lines.
+- The tracer reports where it bridged breaks; the fitter ignores outline within 1 mm of a
+  bridge, so it places corners and fits spans from what the plan actually drew.
+- Results on synthetic sheets: clean max ≤ 0.1 mm with notch corners within 0.05 mm;
+  old-print max ≤ 0.25 mm on 3 seeds × 2 sheets. Mutation check: placing corners at the
+  raw contour instead of the line intersection fails 5 of 10 fit tests.
+- Known limits: at 0.05 mm tolerance a worn line's ±0.08 mm wobble can turn a long
+  straight edge into very flat arcs (accurate, but not one line). A tolerance adapted to
+  the drawing's measured noise would fix that; not done yet.
+- Status: Claude, owner review pending.

@@ -4,12 +4,14 @@ import itertools
 import math
 
 import numpy as np
+from scipy import spatial
 
 from balsa_vectorize.part import holes, notch_geometry
 
 SAMPLE_MM = 0.05  # sample spacing along an outline
 MAX_PAIR_MM = 5.0  # a traced notch further than this from every truth notch is unpaired
-_CHUNK = 2048
+_SPLIT_MM = 0.5
+_NEAREST = 16
 
 
 def _closed(poly):
@@ -29,17 +31,26 @@ def resample(poly, step=SAMPLE_MM):
 
 
 def distances_to(points, poly):
-    """Distance from each point to the nearest point on a closed polyline."""
+    """Distance from each point to the nearest point on a closed polyline. Segments are
+    split to at most _SPLIT_MM and each point is checked exactly against the _NEAREST
+    segments with the closest midpoints. That misses the true nearest segment only if more
+    than _NEAREST shorter segments crowd closer; the error is then under _SPLIT_MM / 2."""
     p = _closed(poly)
-    a, d = p[:-1], p[1:] - p[:-1]
-    dd = np.maximum((d * d).sum(axis=1), 1e-300)
-    best = np.empty(len(points))
-    for i in range(0, len(points), _CHUNK):
-        q = points[i : i + _CHUNK, None, :]  # (n, 1, 2)
-        t = np.clip(((q - a) * d).sum(axis=2) / dd, 0.0, 1.0)  # (n, m)
-        nearest = a + t[..., None] * d
-        best[i : i + _CHUNK] = np.sqrt(((q - nearest) ** 2).sum(axis=2)).min(axis=1)
-    return best
+    a, d = [], []
+    for s0, s1 in itertools.pairwise(p):
+        n = max(1, math.ceil(np.hypot(*(s1 - s0)) / _SPLIT_MM))
+        t = np.arange(n)[:, None] / n
+        a.append(s0 + (s1 - s0) * t)
+        d.append(np.repeat(((s1 - s0) / n)[None, :], n, axis=0))
+    a, d = np.vstack(a), np.vstack(d)
+    tree = spatial.cKDTree(a + d / 2)
+    k = min(_NEAREST, len(a))
+    _, idx = tree.query(points, k=k)
+    idx = idx.reshape(len(points), k)
+    aa, dd = a[idx], d[idx]  # (n, k, 2)
+    q = np.asarray(points)[:, None, :]
+    t = np.clip(((q - aa) * dd).sum(axis=2) / np.maximum((dd * dd).sum(axis=2), 1e-300), 0, 1)
+    return np.sqrt(((q - (aa + t[..., None] * dd)) ** 2).sum(axis=2)).min(axis=1)
 
 
 def contour_error(traced, truth):

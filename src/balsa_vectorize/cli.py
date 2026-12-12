@@ -37,6 +37,10 @@ def build_parser():
     tr = sub.add_parser("trace", help="closed centreline outline per part, sheet px (v0, raw)")
     tr.add_argument("image", help="sheet image (PNG)")
     tr.add_argument("--dpi", type=float, help="override the dpi stored in the image")
+    tr.add_argument("--fit", action="store_true", help="also fit lines/arcs/cubics, in mm")
+    tr.add_argument(
+        "--transform", help="sheet px -> part mm, JSON 2x3 [[a,b,c],[d,e,f]]; needed with --fit"
+    )
     cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
@@ -77,7 +81,22 @@ def _trace(args):
         _emit({"error": {"code": "no_dpi", "message": "image states no dpi; pass --dpi"}})
         return 2
     dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
-    _emit({"dpi": dpi, "outlines": trace_sheet(np.asarray(image.convert("L")), dpi=dpi)})
+    outlines = trace_sheet(np.asarray(image.convert("L")), dpi=dpi)
+    if args.fit:
+        from balsa_vectorize.fit import fit_outline
+
+        if not args.transform:
+            _emit({"error": {"code": "bad_arguments", "message": "--fit needs --transform"}})
+            return 2
+        t = np.array(json.loads(args.transform), dtype=float)
+
+        def to_mm(pts):
+            return np.asarray(pts, dtype=float) @ t[:, :2].T + t[:, 2]
+
+        for o in outlines:
+            untrusted = [q for b in o["bridges_px"] for q in to_mm(b)]
+            o["outline"] = fit_outline(to_mm(o["outline_px"]), untrusted=untrusted)
+    _emit({"dpi": dpi, "outlines": outlines})
     return 0
 
 

@@ -1,6 +1,6 @@
 """Trace v0: a sheet image to closed centreline outlines, one per part, in sheet px.
 
-1. Ink = pixels darker than Otsu's threshold; specks smaller than MIN_SPECK_MM2 dropped.
+1. Ink = pixels darker than halfway between paper and ink grey; specks smaller than MIN_SPECK_MM2 dropped.
 2. Broken lines are bridged: each skeleton endpoint is joined to the nearest skeleton
    pixel within BRIDGE_MM that is not on its own branch. (Endpoint-to-endpoint failed: a
    hatch line meeting a break's end leaves no endpoint there. A morphological closing was
@@ -8,7 +8,8 @@
 3. Outside = background reachable from the sheet edge. Each other connected region is a
    part: its outline stroke, hatching, holes and all.
 4. The stroke's centreline is the level set of distance-from-outside at half the stroke
-   width, measured on the outline stroke itself.
+   width. The width is the ink mass in a band along the outline over the band's length,
+   from grey levels, so it isn't quantized to whole pixels.
 
 Corners come out rounded by about half the stroke width; segment fitting restores them.
 """
@@ -22,15 +23,23 @@ COS_AHEAD = np.cos(np.radians(35))  # a bridge continues the line within 35 degr
 MIN_SPECK_MM2 = 0.05  # ink blobs smaller than this are noise
 MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed)
 MM_PER_IN = 25.4
+ZOOM = 4  # sub-pixel refinement of each part's outline
 
 
 def ink_mask(image, dpi):
+    """(ink, threshold): ink pixels and the grey level that splits them from paper."""
     g = np.asarray(image, dtype=float)
-    ink = g < filters.threshold_otsu(g)
+    # Otsu only separates paper from ink; the threshold is their midpoint, where an
+    # anti-aliased edge pixel is half covered. (Otsu's own threshold sat high on clean
+    # sheets, counting 48%-covered pixels as ink and moving every edge ~0.5 px outward.)
+    otsu = filters.threshold_otsu(g)
+    # Ink level from the darkest tenth: blurred edges and thin hatching read lighter.
+    paper, ink_level = np.median(g[g > otsu]), np.percentile(g[g <= otsu], 10)
+    threshold = (paper + ink_level) / 2
+    ink = g < threshold
     px_per_mm = dpi / MM_PER_IN
-    return morphology.remove_small_objects(
-        ink, max_size=max(1, round(MIN_SPECK_MM2 * px_per_mm**2))
-    )
+    ink = morphology.remove_small_objects(ink, max_size=max(1, round(MIN_SPECK_MM2 * px_per_mm**2)))
+    return ink, threshold
 
 
 _NEIGHBOURS = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]
@@ -61,12 +70,13 @@ def _own_branch(skeleton, start, steps):
 
 def bridge_gaps(ink, dpi):
     """Join each skeleton endpoint to the nearest skeleton pixel within BRIDGE_MM that is not
-    on its own branch, with a line 3 px wide."""
+    on its own branch, with a line 3 px wide. Returns (ink, [(end, target)]) in (row, col)."""
     skeleton = morphology.skeletonize(ink)
     ends = _endpoints(skeleton)
     out = ink.copy()
+    bridges = []
     if len(ends) == 0:
-        return out
+        return out, bridges
     pixels = np.argwhere(skeleton)
     tree = spatial.cKDTree(pixels)
     reach = BRIDGE_MM * dpi / MM_PER_IN
@@ -86,13 +96,14 @@ def bridge_gaps(ink, dpi):
             ]
             if ahead:
                 target = min(ahead, key=lambda p: np.hypot(*(p - end)))
+        bridges.append((end, target))
         rr, cc = draw.line(*end, *target)
         for dr in (-1, 0, 1):
             for dc in (-1, 0, 1):
                 out[
                     np.clip(rr + dr, 0, ink.shape[0] - 1), np.clip(cc + dc, 0, ink.shape[1] - 1)
                 ] = True
-    return out
+    return out, bridges
 
 
 def outside_mask(ink):
@@ -118,10 +129,47 @@ def stroke_half_width(ink, region, dist_out):
     return float(np.median(vals)) if len(vals) else 1.0
 
 
+def stroke_width_grey(grey, region, dist_out, half):
+    """Outline stroke width, px, from grey levels: ink mass in a band along the outline
+    divided by the band's length. Not quantized to whole pixels like the binary EDT."""
+    outside = ~region
+    near_out = outside & (ndimage.distance_transform_edt(outside) <= 2)
+    band_in = region & (dist_out <= 2 * half + 1.5)
+    paper = np.median(grey[near_out]) if near_out.any() else grey.max()
+    ink_level = np.percentile(grey[band_in], 2)
+    if paper - ink_level < 1e-6:
+        return None
+    r = np.clip((paper - grey) / (paper - ink_level), 0, 1)
+    mass = r[band_in | near_out].sum()
+    contours = measure.find_contours(dist_out, half)
+    if not contours:
+        return None
+    c = max(contours, key=len)
+    length = np.hypot(*np.diff(c, axis=0).T).sum()
+    return mass / length if length > 0 else None
+
+
+def _refined_distance(grey, region, ink, bridged, threshold):
+    """Distance from outside, in px, at ZOOM x resolution: the grey crop is upsampled
+    bilinearly (pixel areas aligned) and split at the same threshold, so edges fall where
+    pixels are half covered instead of on whole-pixel boundaries. Bridges are kept."""
+    z = ZOOM
+    g = ndimage.zoom(grey, z, order=1, grid_mode=True, mode="nearest")
+    block = np.ones((z, z), dtype=bool)
+    # Bridges grow a pixel so no sliver of paper slips past them at the finer scale, and
+    # the 1x region's interior stays inside whatever the finer threshold says.
+    bridges = ndimage.binary_dilation(bridged & ~ink) & region
+    ink_z = (g < threshold) | np.kron(bridges, block)
+    inside = ~_from_edge(~ink_z) & np.kron(ndimage.binary_dilation(region, iterations=2), block)
+    inside |= np.kron(ndimage.binary_erosion(region, iterations=2), block)
+    return ndimage.distance_transform_edt(inside) / z
+
+
 def trace_sheet(image, dpi=300):
-    """Outlines of the parts on a sheet: [{"outline_px": [[u, v], ...], "stroke_px": w}]."""
-    ink = ink_mask(image, dpi)
-    ink = bridge_gaps(ink, dpi)
+    """Outlines of the parts on a sheet: [{"outline_px": [[u, v], ...], "stroke_px": w,
+    "bridges_px": [[[u0, v0], [u1, v1]], ...]}], in sheet px."""
+    raw, threshold = ink_mask(image, dpi)
+    ink, bridges = bridge_gaps(raw, dpi)
     outside = outside_mask(ink)
     labels, n = ndimage.label(~outside)
     px_per_mm = dpi / MM_PER_IN
@@ -136,11 +184,34 @@ def trace_sheet(image, dpi=300):
         reg = np.pad(region[r0:r1, c0:c1], 1)
         dist_out = ndimage.distance_transform_edt(reg)
         half = stroke_half_width(np.pad(ink[r0:r1, c0:c1], 1), reg, dist_out)
-        contours = measure.find_contours(dist_out, half)
-        contour = max(contours, key=len)
-        # find_contours: (row, col) at pixel centres; sheet px put centres at +0.5.
-        uv = np.stack([contour[:, 1] + c0 - 1 + 0.5, contour[:, 0] + r0 - 1 + 0.5], axis=1)
+        grey = np.pad(np.asarray(image, dtype=float)[r0:r1, c0:c1], 1, mode="edge")
+        width = stroke_width_grey(grey, reg, dist_out, half)
+        if width is None:
+            width = 2 * (half - 0.5)
+        crop = (slice(r0, r1), slice(c0, c1))
+        fine = _refined_distance(
+            np.pad(np.asarray(image, dtype=float)[crop], 1, mode="constant", constant_values=255),
+            reg,
+            np.pad(raw[crop], 1),
+            np.pad(ink[crop], 1),
+            threshold,
+        )
+        # EDT measures to sub-pixel centres: + half a sub-pixel.
+        contours = measure.find_contours(fine, width / 2 + 0.5 / ZOOM)
+        # Thin the dense sub-pixel contour; 0.05 px keeps its precision.
+        contour = measure.approximate_polygon(max(contours, key=len), tolerance=0.05 * ZOOM)
+        # find_contours: (row, col) at sub-pixel centres -> sheet px (corner origin).
+        uv = np.stack(
+            [(contour[:, 1] + 0.5) / ZOOM + c0 - 1, (contour[:, 0] + 0.5) / ZOOM + r0 - 1], axis=1
+        )
         if np.allclose(uv[0], uv[-1]):
             uv = uv[:-1]
-        out.append({"outline_px": uv.tolist(), "stroke_px": 2 * (half - 0.5)})
+        # Bridged breaks: where the outline is drawn by us, not by the plan. (row, col) of
+        # pixel centres -> sheet px.
+        mine = [
+            [[float(c + 0.5), float(r + 0.5)] for r, c in pair]
+            for pair in bridges
+            if region[tuple((np.asarray(pair[0]) + np.asarray(pair[1])) // 2)]
+        ]
+        out.append({"outline_px": uv.tolist(), "stroke_px": float(width), "bridges_px": mine})
     return out
