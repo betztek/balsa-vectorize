@@ -529,3 +529,46 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Why: synthetic, so it needs no approval and no plan; one cut tests the RDWorks import,
   units, circles and the fit at once.
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Trace output to part files: where is the origin?
+
+- Question: `bv make-part` needs a part-local origin. The rib rule (LE origin, x along the
+  chord) needs to know which end is the leading edge and where the chord runs.
+- Options: (A) bounding-box lower-left, axes as traced; (B) find the LE and chord
+  automatically; (C) the caller states LE side and chord.
+- Decision: A for now, stated in each part's flags. For a flat-bottom rib drawn LE-left (both
+  real ribs so far and synthetic R1) it equals the rib rule. B or C when a plan draws a rib
+  the other way round or an undercambered rib needs its chord.
+- Also: provenance.transform composes the trace transform with `bv crop`'s
+  crop px → sheet px, so it maps sheet px to part mm as part-model.md says. A trace with
+  several outlines keeps the largest and flags it.
+- Status: Claude, owner review pending.
+
+## 2026-12-13 Same-size materials: which does a notch mate?
+
+- Question: Jimmie Allen lists 3/32" sheet and 3/32" sq. strip; a 2.38 mm notch fits both,
+  and the matcher took whichever came first (the sheet).
+- Decision: a strip wins a tie; the part gets one flag naming the other material.
+- Why: notches hold spars and stringers (strip). A sheet tab into a notch exists (a keel),
+  so it stays a flag for a person rather than a silent rule.
+- Status: Claude, owner review pending.
+
+## 2026-12-13 A notch wider than its drawn mouth at a bend in the outline
+
+- Question: on a real rib a notch sat where the bottom edge bends, so the fitter made the
+  mouth its own 2.37 mm edge. The mated strip (2.38 mm, plus fit later) is wider, and the
+  renderer refused it. What should the cut look like?
+- Decision: the notch stays square to its own edge at its centre (part-model.md); where a
+  wall falls past the edge's end it cuts back into the neighbouring edge, which must be a
+  line (else refused). The detector also starts the outline at a vertex with no notch on
+  either side, so no notch needs to cut across the outline's start.
+- Why: keeps the notch's meaning (centre, width from material, depth) unchanged as fit
+  grows; the neighbour is trimmed by a fraction of a mm. Arcs as neighbours wait for a plan
+  that needs them.
+- Status: Claude, owner review pending.
+
+## 2026-12-13 Pillow's image-size guard
+
+- Pillow refuses images over ~179 Mpx as possible decompression bombs; a real 900 dpi plan
+  page is 425 Mpx. Decision: raise the limit to a 36 × 48 in (914 × 1219 mm) sheet at
+  900 dpi (1.4 Gpx), not remove it. The files are ones the user chose.

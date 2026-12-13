@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-12
+Updated: 2026-12-13
 
 ## Now
 
@@ -18,7 +18,9 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    waits for that scale question (private note).
 2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
    boxes' meaning is settled: notches to cut, or spar positions only.
-3. Printwood scans whose lines stop short of the image edge: extend line ends to a
+3. Thin prongs (Jimmie Allen tip rib: the leading-edge slot's two prongs, about 1 mm
+   wide) trace about 2 mm short at their tips. Synthetic part with a slotted LE first.
+4. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
 
@@ -67,6 +69,9 @@ fits (owner, 2026-12-11). Order:
       Dashed notch signs stay loose. Real scan (Caudron formers): asymmetry 0.08 mm mean.
 - [x] Notch detector (2026-12-12): fitted outline → un-notched outline + `notch` features,
       matched to materials (`across` too); unmatched widths flagged. `bv trace --plan`.
+- [x] Trace to part file (2026-12-13): `bv make-part` turns one traced outline and a plan.yaml
+      region into `parts/<id>.json`, provenance from sheet px. First real part: Jimmie Allen
+      root rib, 0.05 mm mean vs the designer's parts DXF.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig. DXF export done (2026-12-13,
       `bv export-dxf`); waits on a rib part file and the owner's test import and cut.
@@ -107,6 +112,9 @@ After the Phase 1 gate (physical):
 - (none yet)
 
 ## Done (recent)
+
+- 2026-12-13 `bv make-part` (trace → part file); 900 dpi pages open; a strip wins a
+  same-size tie with a sheet (flagged); notches at a bend in the outline render.
 
 - 2026-12-13 Fit coupon (`bv fit-coupon`): a strip with spar notches at size −0.2 to
   +0.2 mm; one test cut gives the fit allowance, kerf included.

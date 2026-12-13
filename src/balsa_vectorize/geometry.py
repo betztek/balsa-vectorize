@@ -146,29 +146,78 @@ def cut_notches(start, segments, notches):
         length = edge_length(p0, seg)
         last = 0.0
         here = p0
-        for pos, depth, width in sorted(by_edge[i]):
+        spill_end = False
+        edge_notches = sorted(by_edge[i])
+        for k, (pos, depth, width) in enumerate(edge_notches):
             a, b = pos - width / 2, pos + width / 2
-            if a < last or b > length:
-                raise ValueError(f"notch at {pos} mm on edge {i} overlaps or runs off the edge")
             m, t, n = edge_frame(p0, seg, pos)
-            if seg["type"] == "line":
-                ma, mb = edge_frame(p0, seg, a)[0], edge_frame(p0, seg, b)[0]
+            spill_a = a < 0 and k == 0
+            spill_b = b > length and k == len(edge_notches) - 1
+            if a < last and not spill_a or b > length and not spill_b:
+                raise ValueError(f"notch at {pos} mm on edge {i} overlaps or runs off the edge")
+            if (spill_a or spill_b) and seg["type"] != "line":
+                raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge (an arc)")
+            if spill_a:
+                # A notch wider than its edge (a mouth at a kink): its wall cuts back into
+                # the edge before, which must be a line, and not across the outline's start.
+                prev_start = tuple(out[-2]["to"]) if len(out) >= 2 else tuple(start)
+                if i == 0 or out[-1]["type"] != "line":
+                    raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
+                ma = _wall_meets_line(m, t, n, -width / 2, prev_start, p0)
+                if ma is None:
+                    raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
+                out[-1] = {"type": "line", "to": list(ma)}
+            elif seg["type"] == "line":
+                ma = edge_frame(p0, seg, a)[0]
             else:
                 ma = _wall_meets_arc(p0, seg, m, t, n, -width / 2)
+            if spill_b:
+                nxt = segments[i + 1] if i + 1 < len(segments) else None
+                if nxt is None or nxt["type"] != "line":
+                    raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
+                mb = _wall_meets_line(m, t, n, width / 2, end, tuple(nxt["to"]))
+                if mb is None:
+                    raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
+                spill_end = True
+            elif seg["type"] == "line":
+                mb = edge_frame(p0, seg, b)[0]
+            else:
                 mb = _wall_meets_arc(p0, seg, m, t, n, width / 2)
             fa = (m[0] - t[0] * width / 2 + n[0] * depth, m[1] - t[1] * width / 2 + n[1] * depth)
             fb = (m[0] + t[0] * width / 2 + n[0] * depth, m[1] + t[1] * width / 2 + n[1] * depth)
-            run = {"type": "line", "to": list(ma)} if seg["type"] == "line" else _arc_to(here, ma, seg)
+            if not spill_a:
+                out.append(
+                    {"type": "line", "to": list(ma)} if seg["type"] == "line"
+                    else _arc_to(here, ma, seg)
+                )
             out += [
-                run,
                 {"type": "line", "to": list(fa)},
                 {"type": "line", "to": list(fb)},
                 {"type": "line", "to": list(mb)},
             ]
             last, here = b, mb
-        out.append({"type": "line", "to": list(end)} if seg["type"] == "line" else _arc_to(here, end, seg))
+        if not spill_end:
+            out.append(
+                {"type": "line", "to": list(end)} if seg["type"] == "line"
+                else _arc_to(here, end, seg)
+            )
         p0 = end
     return out
+
+
+def _wall_meets_line(m, t, n, offset, a, b):
+    """Where the wall through m + offset * t, along n, crosses the segment a-b; None if it
+    misses it."""
+    q = (m[0] + t[0] * offset, m[1] + t[1] * offset)
+    d = (b[0] - a[0], b[1] - a[1])
+    den = n[0] * d[1] - n[1] * d[0]
+    if abs(den) < 1e-12:
+        return None
+    # q + k n = a + s d
+    s = (n[0] * (q[1] - a[1]) - n[1] * (q[0] - a[0])) / den
+    if not -1e-9 <= s <= 1 + 1e-9:
+        return None
+    return (a[0] + s * d[0], a[1] + s * d[1])
 
 
 def _wall_meets_arc(p0, seg, m, t, n, offset):

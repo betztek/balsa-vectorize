@@ -56,8 +56,10 @@ def _starts(outline):
 
 
 def _match(width, plan):
-    """(material id, across) whose computed width is nearest the measured one, or None."""
-    best = None
+    """(material id, across, other ids) whose computed width is nearest the measured one,
+    or None. On a tie (3/32" sheet and 3/32" sq. strip) a strip wins: notches hold spars
+    and stringers. The other tied ids are returned so the caller can flag them."""
+    found = []
     for m in plan["materials"]:
         fit = fit_for(m["id"], plan)["fit_mm"]
         options = [("thickness", m.get("measured_thickness_mm") or m["nominal_thickness_mm"])]
@@ -65,9 +67,15 @@ def _match(width, plan):
             options.append(("width", m.get("measured_width_mm") or m["width_mm"]))
         for across, size in options:
             err = abs(size + fit - width)
-            if err <= WIDTH_TOL_MM and (best is None or err < best[0] - 1e-9):
-                best = (err, m["id"], across)
-    return None if best is None else best[1:]
+            if err <= WIDTH_TOL_MM:
+                found.append((err, m.get("kind") != "strip", m["id"], across))
+    if not found:
+        return None
+    least = min(f[0] for f in found)
+    tied = sorted(f for f in found if f[0] - least <= 1e-9)
+    _, _, mid, across = min(tied, key=lambda f: (f[1], f[0]))
+    others = sorted({f[2] for f in tied} - {mid})
+    return mid, across, others
 
 
 def _find(outline, signs=False, plan=None):
@@ -259,7 +267,7 @@ def detect_notches(outline, plan, signs=False):
     start, new = _merge_collinear(start, new)
     new = _merge_arcs(start, new, [(m0, m1) for _, m0, m1, _, _ in found])
 
-    notches, flags = [], []
+    notches, flags, ties = [], [], {}
     for _, m0, m1, depth, width in found:
         centre = (m0 + m1) / 2
         edge, pos = _locate(centre, start, new)
@@ -283,8 +291,33 @@ def detect_notches(outline, plan, signs=False):
             notch["mates"] = match[0]
             if match[1] == "width":
                 notch["across"] = "width"
+            for other in match[2]:
+                ties.setdefault((match[0], other), 0)
+                ties[(match[0], other)] += 1
         notches.append(notch)
+    for (mid, other), count in sorted(ties.items()):
+        flags.append(
+            f"{count} notch(es) fit both {mid} and {other} (same size); took {mid} (a strip "
+            "wins a tie). Check which the plan means"
+        )
+    start, new, notches = _off_seam(start, new, notches)
     return {"outline": {"start": start, "segments": new}, "notches": notches, "flags": flags}
+
+
+def _off_seam(start, segs, notches):
+    """Start the outline at a vertex with no notch on either side. A notch on the first or
+    last edge may need to cut into the edge across the start (a mouth at a kink), which
+    rendering can't do."""
+    n = len(segs)
+    busy = {f["edge"] for f in notches}
+    if not busy & {0, n - 1}:
+        return start, segs, notches
+    j = next((j for j in range(1, n) if not busy & {j - 1, j}), None)
+    if j is None:
+        return start, segs, notches
+    new_start = list(segs[j - 1]["to"])
+    moved = [{**f, "edge": (f["edge"] - j) % n} for f in notches]
+    return new_start, segs[j:] + segs[:j], moved
 
 
 def _cross(a, b):
