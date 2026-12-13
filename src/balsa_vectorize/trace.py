@@ -29,6 +29,7 @@ MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed
 MIN_HOLE_MM = 2.0  # narrower paper regions are hatching gaps, not holes (assumed)
 MM_PER_IN = 25.4
 ZOOM = 4  # sub-pixel refinement of each part's outline
+MAX_ZOOMED_PX = 40e6  # larger crops refine less (memory); at 600 dpi 1 px is 0.04 mm
 
 
 def ink_mask(image, dpi):
@@ -207,22 +208,44 @@ def _refined_distance(grey, region, ink, bridged, threshold, dropped=None):
     return ndimage.distance_transform_edt(inside) / z
 
 
-def _to_sheet(contour, r0, c0):
-    """find_contours (row, col) at ZOOM sub-pixel centres -> sheet px (corner origin),
+def _to_sheet(contour, r0, c0, z=ZOOM):
+    """find_contours (row, col) at z x sub-pixel centres -> sheet px (corner origin),
     thinned to 0.05 px, open (no repeated first point)."""
-    contour = measure.approximate_polygon(contour, tolerance=0.05 * ZOOM)
-    uv = np.stack(
-        [(contour[:, 1] + 0.5) / ZOOM + c0 - 1, (contour[:, 0] + 0.5) / ZOOM + r0 - 1], axis=1
-    )
+    contour = measure.approximate_polygon(contour, tolerance=0.05 * z)
+    uv = np.stack([(contour[:, 1] + 0.5) / z + c0 - 1, (contour[:, 0] + 0.5) / z + r0 - 1], axis=1)
     return uv[:-1] if np.allclose(uv[0], uv[-1]) else uv
+
+
+def _zoom_for(shape):
+    return max(1, min(ZOOM, int((MAX_ZOOMED_PX / (shape[0] * shape[1])) ** 0.5)))
+
+
+def _loop_around(g, cell, bridges, threshold, width, beyond=None, z=ZOOM):
+    """Centreline of the stroke around a paper cell, in crop (row, col) at ZOOM x: the
+    level set of distance from the cell's paper (refined at z x) at half the stroke
+    width. `g` is the crop's grey at z x; `beyond` marks crop pixels outside the image,
+    where the loop runs along the image edge instead."""
+    block = np.ones((z, z), dtype=bool)
+    # The cell's paper at the finer scale, within a pixel or two of the 1x cell.
+    white = (g >= threshold) & ~np.kron(bridges, block)
+    white &= np.kron(ndimage.binary_dilation(cell, iterations=2), block)
+    core = np.kron(ndimage.binary_erosion(cell, iterations=2), block)
+    if beyond is not None:
+        white &= ~np.kron(beyond, block)
+    lab, _ = ndimage.label(white | core)
+    keep = np.unique(lab[core])
+    fine = np.isin(lab, keep[keep > 0])
+    d = ndimage.distance_transform_edt(~fine) / z
+    if beyond is not None:
+        d[np.kron(beyond, block)] = 1e6
+    contours = measure.find_contours(d, width / 2 + 0.5 / z)
+    return max(contours, key=len) if contours else None
 
 
 def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
     """Centreline loops of the holes in one part's crop, sheet px."""
     paper = reg & ~ink
     labels, n = ndimage.label(paper)
-    z = ZOOM
-    block = np.ones((z, z), dtype=bool)
     g = None
     loops = []
     for k in range(1, n + 1):
@@ -232,18 +255,11 @@ def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
         if 2 * ndimage.distance_transform_edt(hole).max() < MIN_HOLE_MM * px_per_mm:
             continue
         if g is None:
-            g = ndimage.zoom(grey, z, order=1, grid_mode=True, mode="nearest")
-            bridges_z = np.kron(ndimage.binary_dilation(ink & ~raw) & reg, block)
-        # The hole's paper at the finer scale, within a pixel or two of the 1x region.
-        white = (g >= threshold) & ~bridges_z & np.kron(ndimage.binary_dilation(hole, iterations=2), block)
-        core = np.kron(ndimage.binary_erosion(hole, iterations=2), block)
-        lab, _ = ndimage.label(white | core)
-        keep = np.unique(lab[core])
-        fine = np.isin(lab, keep[keep > 0])
-        d = ndimage.distance_transform_edt(~fine) / z
-        contours = measure.find_contours(d, width / 2 + 0.5 / z)
-        if contours:
-            loops.append(_to_sheet(max(contours, key=len), r0, c0).tolist())
+            g = ndimage.zoom(grey, ZOOM, order=1, grid_mode=True, mode="nearest")
+            bridges = ndimage.binary_dilation(ink & ~raw) & reg
+        loop = _loop_around(g, hole, bridges, threshold, width)
+        if loop is not None:
+            loops.append(_to_sheet(loop, r0, c0).tolist())
     return loops
 
 
@@ -317,4 +333,99 @@ def trace_sheet(image, dpi=300):
                 "flags": flags,
             }
         )
+    return out
+
+
+def trace_cells(image, dpi=300, border=False):
+    """Parts as paper cells: each region of paper enclosed by ink is traced on its own,
+    by the stroke around it. For sheets where parts share lines, or where the sheet's
+    edge is a part's edge (printwood: with border=True, cells touching the image edge are
+    closed along it and flagged). Every cell is returned, scrap between parts included,
+    with `inside_of`: the cell that surrounds it across one stroke, if only one does (a
+    hole's paper is inside its part's; a part's is inside the scrap's). Which cells are
+    parts, holes or scrap is the caller's decision.
+    [{"cell", "outline_px", "stroke_px", "inside_of", "flags"}], sheet px."""
+    grey = np.asarray(image, dtype=float)
+    raw, threshold = ink_mask(grey, dpi)
+    ink, _ = bridge_gaps(raw, dpi)
+    px_per_mm = dpi / MM_PER_IN
+    labels, n = ndimage.label(~ink)
+    rows, cols = labels.shape
+    edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])))
+    d_ink = ndimage.distance_transform_edt(ink)
+    ridge = morphology.skeletonize(ink)
+    half = float(np.median(d_ink[ridge])) if ridge.any() else 1.0
+    m = int(np.ceil(4 * half)) + 4
+    objects = ndimage.find_objects(labels)
+    cells, widths = [], []
+    for i in range(1, n + 1):
+        sl = objects[i - 1]
+        if sl is None or (labels[sl] == i).sum() < MIN_PART_MM2 * px_per_mm**2:
+            continue
+        touches = i in edge
+        if touches and not border:
+            continue
+        r0, r1 = sl[0].start - m, sl[0].stop + m
+        c0, c1 = sl[1].start - m, sl[1].stop + m
+        win = (slice(max(r0, 0), min(r1, rows)), slice(max(c0, 0), min(c1, cols)))
+        pad = ((max(-r0, 0), max(r1 - rows, 0)), (max(-c0, 0), max(c1 - cols, 0)))
+        crop = {
+            "grey": np.pad(grey[win], pad, mode="edge"),
+            "cell": np.pad(labels[win] == i, pad),
+            "labels": np.pad(labels[win], pad),
+            "ink": np.pad(ink[win], pad),
+            "bridged": np.pad(ink[win] & ~raw[win], pad),
+            "beyond": np.pad(np.zeros(labels[win].shape, bool), pad, constant_values=True),
+        }
+        cells.append((i, touches, r0, c0, crop))
+        if not touches:  # stroke width from grey ink mass, on cells drawn all round
+            near = ndimage.distance_transform_edt(~crop["cell"]) <= 2 * half + 1.5
+            reg = ndimage.binary_fill_holes(crop["cell"] | (crop["ink"] & near))
+            w = stroke_width_grey(crop["grey"], reg, ndimage.distance_transform_edt(reg), half)
+            if w:
+                widths.append(w)
+    width = float(np.median(widths)) if widths else 2 * (half - 0.5)
+    out = []
+    for i, touches, r0, c0, crop in cells:
+        z = _zoom_for(crop["grey"].shape)
+        g_z = ndimage.zoom(crop["grey"].astype(np.float32), z, order=1, grid_mode=True, mode="nearest")
+        loop = _loop_around(
+            g_z,
+            crop["cell"],
+            ndimage.binary_dilation(crop["bridged"]),
+            threshold,
+            width,
+            crop["beyond"] if touches else None,
+            z,
+        )
+        del g_z
+        if loop is None:
+            continue
+        # Paper just across the stroke around this cell: which cells border it.
+        across = ndimage.binary_dilation(crop["cell"], iterations=int(np.ceil(width)) + 2)
+        around = set(np.unique(crop["labels"][across & ~crop["ink"] & ~crop["cell"]])) - {0}
+        flags = []
+        if touches:
+            flags.append(
+                "closed by the sheet border: an edge runs along the image edge; its position "
+                "comes from the scan's crop, not from the drawing"
+            )
+        out.append(
+            {
+                "cell": int(i),
+                # Crop (row, col) -> sheet px; _to_sheet expects a 1 px pad on the crop.
+                "outline_px": _to_sheet(loop, r0 + 1, c0 + 1, z).tolist(),
+                "stroke_px": width,
+                "around": around,
+                "flags": flags,
+            }
+        )
+    loops = {o["cell"]: np.asarray(o["outline_px"]) for o in out}
+    for o in out:
+        around = o.pop("around")
+        o["inside_of"] = None
+        if not o["flags"] and len(around) == 1:
+            (j,) = around
+            if j in loops and measure.points_in_poly(loops[o["cell"]][:1], loops[j])[0]:
+                o["inside_of"] = int(j)
     return out

@@ -248,3 +248,26 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   stay. Real plan after the fix: the label is gone; other parts unchanged or better
   (a former crossed by a leader: max 0.16 → 0.10 mm vs CAD).
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Printwood and parts sharing lines: tracing paper cells
+
+- Question: printwood (parts printed on a wood sheet) leaves a part's edge on the sheet's
+  border undrawn, and nested parts can share lines; the outline tracer needs each part
+  closed and apart. Decision: a second mode, `bv trace --cells [--border]`: every paper
+  cell enclosed by ink is traced by the stroke around it (same sub-pixel method as
+  holes). With `--border`, cells touching the image edge close along it and are flagged:
+  that edge's position comes from the crop, not the drawing.
+- All cells are returned, scrap included, each with `inside_of` (the one cell across a
+  stroke that surrounds it: a hole inside its part, a part inside the scrap). Claude
+  decides which cells are parts; the tool doesn't guess.
+- Synthetic: `bv synth-printwood` (F1 on the sheet's bottom edge, undrawn; R1 inside),
+  clean and with scan tone/noise/blur: same raw limits as closed parts (0.15 / 0.3 mm),
+  F1's hole within 0.05 / 0.15 mm. Mutation: no closing along the edge fails 2 of 3.
+- Real printwood scan (private repo): its lines stop 1–5 mm short of the image edge,
+  and short of any one rectangle, so the wood's edge isn't in the scan; every part's
+  paper joins the scrap. `--border` needs the image cropped to the wood edge first, and
+  that edge isn't measurable here. Next step if printwood matters: extend lines that end
+  near a stated border box out to it.
+- Large crops refine less (sub-pixel zoom capped at 40 M px): a full 600 dpi page ran
+  out of memory at 4x.
+- Status: Claude, owner review pending.

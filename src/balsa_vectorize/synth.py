@@ -148,6 +148,75 @@ def write_sample_sheet(out_dir, dpi=300, degrade=None, seed=0):
     return write_plan(out_dir, meta, placed, dpi, degrade, seed)
 
 
+PRINTWOOD_IN = (8.0, 2.5)  # sheet size, inches
+
+
+def write_printwood_sheet(out_dir, dpi=300, degrade=None, seed=0):
+    """A printwood-style sheet: F1 with its flat bottom edge on the sheet's bottom edge,
+    where it isn't drawn (the wood's edge is the part's edge), and R1 inside, drawn whole.
+    The image is the sheet exactly. Degrade: tone, noise and blur only."""
+    out_dir = Path(out_dir)
+    (out_dir / "parts").mkdir(parents=True, exist_ok=True)
+    (out_dir / "sheets").mkdir(parents=True, exist_ok=True)
+    d = degrade or Degrade()
+    rng = np.random.default_rng(seed)
+    k = dpi / MM_PER_IN
+    w_mm, h_mm = (x * MM_PER_IN for x in PRINTWOOD_IN)
+    size = (round(PRINTWOOD_IN[0] * dpi), round(PRINTWOOD_IN[1] * dpi))
+    plan = _plan(dpi, {"id": "synthetic-printwood", "title": "Synthetic printwood: F1, R1"})
+    plan["sheets"][0]["calibration"] = {
+        "mm_per_px": [1 / k, 1 / k],
+        "rotation_deg": 0.0,
+        "skew_deg": 0.0,
+        "references": [],
+    }
+    plan["sheets"][0]["border_mm"] = [w_mm, h_mm]
+    # Sheet mm, X right and Y up from the bottom-left corner: offset of each part's origin.
+    placed = [(former_f1(), (25.0, 0.0)), (rib_r1(), (48.0, 25.0))]
+    strokes, part_paths = [], []
+    for part, (ox, oy) in placed:
+        # Part mm -> px: u = k (x + ox), v = k (h - y - oy).
+        a = np.array([[k, 0.0], [0.0, -k]])
+        b = np.array([k * ox, k * (h_mm - oy)])
+        a_inv = np.linalg.inv(a)
+
+        def to_px(pts, a=a, b=b):
+            return np.asarray(pts, dtype=float) @ a.T + b
+
+        poly = np.asarray(outline_polyline(part, plan))
+        # Edges on the border aren't drawn: open the loop there.
+        on_edge = np.abs(poly[:, 1] + oy) < 1e-9
+        both = on_edge & np.roll(on_edge, -1)  # segment i -> i+1 lies on the border
+        if both.any():
+            i = int(np.flatnonzero(both)[0])
+            strokes.append((to_px(np.roll(poly, -(i + 1), axis=0)), False))
+            part["flags"] = ["edge on the sheet border: not drawn on the plan"]
+        else:
+            strokes.append((to_px(poly), True))
+        strokes += [(to_px(h), True) for h in hole_polylines(part)]
+        part["status"] = "generated"
+        part["provenance"] = {
+            "sheet": "sheet1",
+            "transform": np.hstack([a_inv, (-a_inv @ b)[:, None]]).tolist(),
+            "crop_px": [0, 0, size[0], size[1]],
+            "tool": "balsa_vectorize.synth",
+            "version": __version__,
+        }
+        path = out_dir / "parts" / f"{part['id']}.json"
+        path.write_text(json.dumps(part, indent=2) + "\n")
+        part_paths.append(path)
+    tone = {"paper": d.paper, "ink": d.ink, "gradient": d.gradient, "noise": d.noise,
+            "blur_px": d.blur_px}
+    image = render_sheet(size, dpi, strokes, (), d.hatch_line_mm, tone, rng)
+    sheet_path = out_dir / plan["sheets"][0]["file"]
+    image.save(sheet_path, dpi=(dpi, dpi))
+    plan_path = out_dir / "plan.yaml"
+    plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    truth_path = out_dir / "truth.yaml"
+    truth_path.write_text(yaml.safe_dump({"seed": seed, "degrade": d.as_dict(), "breaks": []}))
+    return {"plan": plan_path, "sheet": sheet_path, "parts": part_paths, "truth": truth_path}
+
+
 def _screen_rotation(deg):
     a = math.radians(deg)
     return np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])

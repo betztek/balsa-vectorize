@@ -26,7 +26,11 @@ def build_parser():
     parser = _JsonArgumentParser(prog="bv", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print version as JSON")
     sub = parser.add_subparsers(dest="command")
-    for name, what in [("synth-rib", "rib R1"), ("synth-sheet", "rib R1 and former F1")]:
+    for name, what in [
+        ("synth-rib", "rib R1"),
+        ("synth-sheet", "rib R1 and former F1"),
+        ("synth-printwood", "former F1 on the sheet's edge and rib R1 (clean only)"),
+    ]:
         synth = sub.add_parser(name, help=f"write a synthetic plan with {what}")
         synth.add_argument("--out", required=True, help="plan directory to write")
         synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
@@ -42,6 +46,16 @@ def build_parser():
         "--transform", help="sheet px -> part mm, JSON 2x3 [[a,b,c],[d,e,f]]; needed with --fit"
     )
     tr.add_argument("--plan", help="plan.yaml: with --fit, find notches and match materials")
+    tr.add_argument(
+        "--cells",
+        action="store_true",
+        help="trace every paper cell on its own (parts sharing lines); all cells returned",
+    )
+    tr.add_argument(
+        "--border",
+        action="store_true",
+        help="with cells: the image edge closes parts (printwood); flagged",
+    )
     cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
@@ -92,7 +106,7 @@ def _trace(args):
     import numpy as np
     from PIL import Image
 
-    from balsa_vectorize.trace import trace_sheet
+    from balsa_vectorize.trace import trace_cells, trace_sheet
 
     image = Image.open(args.image)
     dpi = args.dpi or image.info.get("dpi", (None,))[0]
@@ -100,7 +114,11 @@ def _trace(args):
         _emit({"error": {"code": "no_dpi", "message": "image states no dpi; pass --dpi"}})
         return 2
     dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
-    outlines = trace_sheet(np.asarray(image.convert("L")), dpi=dpi)
+    grey = np.asarray(image.convert("L"))
+    if args.cells or args.border:
+        outlines = trace_cells(grey, dpi=dpi, border=args.border)
+    else:
+        outlines = trace_sheet(grey, dpi=dpi)
     if args.fit:
         from balsa_vectorize.fit import fit_outline
         from balsa_vectorize.holes import fit_hole
@@ -119,9 +137,9 @@ def _trace(args):
 
             plan = yaml.safe_load(Path(args.plan).read_text())
         for o in outlines:
-            untrusted = [q for b in o["bridges_px"] for q in to_mm(b)]
+            untrusted = [q for b in o.get("bridges_px", []) for q in to_mm(b)]
             o["outline"] = fit_outline(to_mm(o["outline_px"]), untrusted=untrusted)
-            fitted = [fit_hole(to_mm(h)) for h in o["holes_px"]]
+            fitted = [fit_hole(to_mm(h)) for h in o.get("holes_px", [])]
             o["holes"] = [h for h in fitted if h["type"] == "hole"]
             hole_flags = [h["message"] for h in fitted if h["type"] == "flag"]
             if plan is not None:
@@ -139,10 +157,17 @@ def _synth_rib(args):
     from pathlib import Path
 
     from balsa_vectorize.degrade import Degrade
-    from balsa_vectorize.synth import write_rib_plan, write_sample_sheet
+    from balsa_vectorize.synth import write_printwood_sheet, write_rib_plan, write_sample_sheet
 
     out = Path(args.out)
-    write = write_rib_plan if args.command == "synth-rib" else write_sample_sheet
+    write = {
+        "synth-rib": write_rib_plan,
+        "synth-sheet": write_sample_sheet,
+        "synth-printwood": write_printwood_sheet,
+    }[args.command]
+    if args.command == "synth-printwood" and args.preset != "clean":
+        _emit({"error": {"code": "bad_arguments", "message": "synth-printwood is clean only"}})
+        return 2
     paths = write(out, dpi=args.dpi, degrade=Degrade.preset(args.preset), seed=args.seed)
     _emit(
         {
@@ -162,7 +187,7 @@ def main(argv=None):
     if args.version:
         _emit({"version": __version__})
         return 0
-    if args.command in ("synth-rib", "synth-sheet"):
+    if args.command in ("synth-rib", "synth-sheet", "synth-printwood"):
         return _synth_rib(args)
     if args.command == "trace":
         return _trace(args)

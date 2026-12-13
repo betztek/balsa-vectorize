@@ -149,3 +149,25 @@ def test_compare_register_aligns_a_moved_part(tmp_path):
     assert out["contour"]["max_mm"] < 0.01
     assert out["notches"]["missing"] == [] and out["notches"]["extra"] == []
     assert all(p["centre_mm"] < 0.01 for p in out["notches"]["pairs"])
+
+
+def test_trace_cells_with_border_closes_printwood_parts(tmp_path):
+    out = json.loads(run_cli("synth-printwood", "--out", str(tmp_path)).stdout)
+    assert sorted(out["parts"]) == ["parts/f1.json", "parts/r1.json"]
+    f1 = json.loads((tmp_path / "parts" / "f1.json").read_text())
+    result = run_cli(
+        "trace",
+        str(tmp_path / out["sheet"]),
+        "--border",
+        "--fit",
+        "--transform",
+        json.dumps(f1["provenance"]["transform"]),
+    )
+    assert result.returncode == 0, result.stderr
+    cells = json.loads(result.stdout)["outlines"]
+    on_border = [c for c in cells if any("sheet border" in f for f in c["flags"])]
+    assert len(on_border) == 2  # F1 and the scrap around the parts
+    # F1's flat bottom (y = 0) is one fitted line along the sheet edge.
+    f1_cell = min(on_border, key=lambda c: len(c["outline"]["segments"]))
+    ys = [s["to"][1] for s in f1_cell["outline"]["segments"]]
+    assert min(ys) == pytest.approx(0.0, abs=0.05)
