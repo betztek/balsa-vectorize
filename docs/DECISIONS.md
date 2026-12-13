@@ -572,3 +572,41 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Pillow refuses images over ~179 Mpx as possible decompression bombs; a real 900 dpi plan
   page is 425 Mpx. Decision: raise the limit to a 36 × 48 in (914 × 1219 mm) sheet at
   900 dpi (1.4 Gpx), not remove it. The files are ones the user chose.
+
+## 2026-12-13 Parts from vector plans: own chaining, or through the DXF importer?
+
+- Question: a vector PDF draws parts as paths. Turn them into parts like a DXF import
+  (loops are parts as they are), or like a trace (fit, find notches)?
+- Decision: `bv trace-vector` chains the paths in a box with the DXF importer's chaining,
+  keeps loops wholly inside the box (smaller than 0.5 mm each way: CAD dots, dropped),
+  then fits and finds notches like `bv trace --fit`, with the same output. So
+  `bv make-part` takes either, and notches get meaning (mated material) instead of
+  staying outline wiggles.
+- Fit tolerance 0.02 mm (CAD exports flatten curves within about that). `--ink` keeps one
+  stroke colour (L-29: blue ribs over a black wing); `--inner flag` reports loops inside a
+  part instead of cutting them, for open questions (L-29 spar squares).
+- Result: Fournier RF4 ribs W3–W20 within 0.04 mm mean, 0.19 mm max of the designer's laser
+  file (private repo).
+- Status: Claude, owner review pending.
+
+## 2026-12-13 Notch walls into a neighbouring arc
+
+- Extends the "notch at a bend" rule: a wall past its edge's end may cut into a
+  neighbouring arc as well as a line, within one notch width of the joint. RF4 rib W8 has
+  a notch where an arc meets a line, 0.03 mm past the line's start.
+
+## 2026-12-13 Lines across a part: faces, and a new dependency (Shapely)
+
+- Question: Topsy's ribs carry a solid TE-stock line and spar-slot boxes, with T-junctions
+  and duplicate strokes; RF4 W1/W2 a sheeting line. Chaining path ends can't close them.
+- Options: (A) write noding and face-finding ourselves; (B) Shapely (GEOS): node the
+  network (`unary_union`), `polygonize` it into faces.
+- Decision: B, behind `bv trace-vector --faces`. Points are snapped to a 0.01 mm grid
+  first so near-miss joints node. A face that is another face's hole is its hole, not a
+  part. Which faces make the part stays Claude's call per plan (make-part takes the
+  largest by default, or `--outline N`).
+- Dependency: shapely >= 2.0, BSD-3-Clause (package metadata `License-Expression`). The
+  better tool for planar geometry by a wide margin; license permissive.
+- Also fixed: a hole drawn as a few straight lines (a square) was fitted as a circle,
+  because a circle passes exactly through four corners. Holes are now densified first.
+- Status: Claude, owner review pending.

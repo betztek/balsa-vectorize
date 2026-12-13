@@ -67,7 +67,7 @@ def make_part(trace, plan, region_id, crop=None, index=None):
         "grain_deg": region.get("grain_deg"),
         "outline": traced["outline"],
         "features": list(traced.get("notches", [])) + [
-            {k: h[k] for k in ("type", "centre", "diameter_mm", "purpose")}
+            {k: h[k] for k in ("type", "centre", "diameter_mm", "outline", "purpose") if k in h}
             for h in traced.get("holes", [])
         ],
     }

@@ -161,21 +161,25 @@ def cut_notches(start, segments, notches):
                 # A notch wider than its edge (a mouth at a kink): its wall cuts back into
                 # the edge before, which must be a line, and not across the outline's start.
                 prev_start = tuple(out[-2]["to"]) if len(out) >= 2 else tuple(start)
-                if i == 0 or out[-1]["type"] != "line":
+                prev = out[-1] if i > 0 else None
+                if prev is None or prev["type"] not in ("line", "arc"):
                     raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
-                ma = _wall_meets_line(m, t, n, -width / 2, prev_start, p0)
+                ma = _wall_meets(prev_start, prev, m, t, n, -width / 2, width)
                 if ma is None:
                     raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
-                out[-1] = {"type": "line", "to": list(ma)}
+                out[-1] = (
+                    {"type": "line", "to": list(ma)} if prev["type"] == "line"
+                    else _arc_to(prev_start, ma, prev)
+                )
             elif seg["type"] == "line":
                 ma = edge_frame(p0, seg, a)[0]
             else:
                 ma = _wall_meets_arc(p0, seg, m, t, n, -width / 2)
             if spill_b:
                 nxt = segments[i + 1] if i + 1 < len(segments) else None
-                if nxt is None or nxt["type"] != "line":
+                if nxt is None or nxt["type"] not in ("line", "arc"):
                     raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
-                mb = _wall_meets_line(m, t, n, width / 2, end, tuple(nxt["to"]))
+                mb = _wall_meets(end, nxt, m, t, n, width / 2, width)
                 if mb is None:
                     raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
                 spill_end = True
@@ -203,6 +207,19 @@ def cut_notches(start, segments, notches):
             )
         p0 = end
     return out
+
+
+def _wall_meets(p0, seg, m, t, n, offset, width):
+    """Where a notch wall meets the neighbouring line or arc `seg` (starting at p0), within
+    one notch width of the joint; None if it misses."""
+    if seg["type"] == "line":
+        return _wall_meets_line(m, t, n, offset, p0, tuple(seg["to"]))
+    try:
+        hit = _wall_meets_arc(p0, seg, m, t, n, offset)
+    except ValueError:
+        return None
+    joint = p0 if offset > 0 else tuple(seg["to"])
+    return hit if _dist(hit, joint) <= width else None
 
 
 def _wall_meets_line(m, t, n, offset, a, b):

@@ -18,8 +18,9 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    waits for that scale question (private note).
 2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
    boxes' meaning is settled: notches to cut, or spar positions only.
-3. Thin prongs (Jimmie Allen tip rib: the leading-edge slot's two prongs, about 1 mm
-   wide) trace about 2 mm short at their tips. Synthetic part with a slotted LE first.
+3. Lines across a part: `bv trace-vector --faces` (2026-12-13) closes Topsy's ribs. Still
+   open: a line inside a part that meets the outline only in places (RF4 W1/W2 sheeting:
+   the designer cuts inside it). Needs "trace the inner line" or an inward offset rule.
 4. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
@@ -72,6 +73,11 @@ fits (owner, 2026-12-11). Order:
 - [x] Trace to part file (2026-12-13): `bv make-part` turns one traced outline and a plan.yaml
       region into `parts/<id>.json`, provenance from sheet px. First real part: Jimmie Allen
       root rib, 0.05 mm mean vs the designer's parts DXF.
+- [x] Vector plans to parts (2026-12-13): `bv trace-vector` (paths in a box → chained loops →
+      fitted outline, notches, holes; `--ink`, `--inner flag`). Fournier RF4 ribs within
+      0.04 mm mean of the designer's laser file.
+- [x] Vector parts with lines across them (2026-12-13): `--faces` (Shapely noding and
+      polygonize). Inner lines that only partly meet the outline still open (RF4 W1, W2).
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig. DXF export done (2026-12-13,
       `bv export-dxf`); waits on a rib part file and the owner's test import and cut.
@@ -109,9 +115,15 @@ After the Phase 1 gate (physical):
 
 ## Dead ends
 
-- (none yet)
+- 2026-12-13 Thin prongs narrower than the drawn line (Jimmie Allen tip rib's slotted
+  leading edge): the ink there is one solid wedge with no paper inside, so a paper-cell
+  tracer can't see the prong tips (traced 2 mm short). Fixing it means tracing the ink's
+  skeleton instead, a different tracer. Not worth it while such parts are rare and the
+  plan ships a parts DXF; flag such parts instead.
 
 ## Done (recent)
+
+- 2026-12-13 `bv trace-vector`: parts from vector PDFs; notch walls into neighbouring arcs.
 
 - 2026-12-13 `bv make-part` (trace → part file); 900 dpi pages open; a strip wins a
   same-size tie with a sheet (flagged); notches at a bend in the outline render.
