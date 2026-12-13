@@ -516,3 +516,16 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   cut undersize. Parts not `approved` (or synthetic `generated`) need `--draft`. One copy
   per part; qty and mirror are reported, not laid out (nesting comes later).
 - Status: Claude, owner review pending; the test cut settles the entity choice.
+
+## 2026-12-13 How to find the fit allowance before any plan part is approved?
+
+- Options: (A) wait for an approved rib and adjust after a failed fit; (B) a coupon:
+  one strip, one notch per fit offset, cut once.
+- Decision: B, `bv fit-coupon` (default offsets −0.2, −0.1, 0, +0.1, +0.2 mm around a
+  1/8" (3.175 mm) spar, notches as deep as the spar, a hole at the tight end). The snug
+  notch's offset becomes the plan's `fit_mm`; it includes the kerf, since export doesn't
+  offset for kerf yet. Offsets ±0.2 mm assume a balsa kerf near 0.1–0.2 mm (assumed, no
+  measurement yet); widen `--offsets` if all five fit or none does.
+- Why: synthetic, so it needs no approval and no plan; one cut tests the RDWorks import,
+  units, circles and the fit at once.
+- Status: Claude, owner review pending.
