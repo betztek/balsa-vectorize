@@ -122,6 +122,9 @@ edge, y up. Other parts state their origin in `flags` until they get a rule of t
 
 Synthetic parts: fit 0 and kerf 0, so the rendered notch is exactly the spar's thickness.
 
+Export (`bv export-dxf`) cuts notches at mated size + fit. Kerf offset is not implemented
+yet: a plan with `kerf_mm` other than 0 is refused (`docs/DECISIONS.md`, 2026-12-13).
+
 ## Sheet pixels
 
 Pixel coordinates are continuous, origin at the top-left corner of the top-left pixel, x

@@ -148,6 +148,28 @@ def build_parser():
         help="which edge of the rim the stated diameter is to",
     )
     mc.add_argument("--label", default="circle", help="reference label")
+    cp = sub.add_parser("fit-coupon", help="strip with one spar notch per fit offset, as DXF")
+    cp.add_argument("--out", required=True, help="plan directory to write")
+    cp.add_argument("--spar-mm", type=float, default=3.175, help="spar size (default 3.175)")
+    cp.add_argument(
+        "--offsets", default="-0.2,-0.1,0,0.1,0.2", help="fit offsets, mm, comma separated"
+    )
+    cp.add_argument("--sheet-mm", type=float, default=1.5875, help="sheet thickness (info)")
+    exp = sub.add_parser("export-dxf", help="write part files to a DXF for the laser (mm)")
+    exp.add_argument("parts", nargs="+", help="part JSON files, laid out left to right")
+    exp.add_argument("--plan", required=True, help="plan.yaml with materials and fit")
+    exp.add_argument("--out", required=True, help="DXF file to write")
+    exp.add_argument(
+        "--entities",
+        choices=["polyline", "lines"],
+        default="polyline",
+        help="one closed LWPOLYLINE per loop (default) or loose LINE and ARC entities",
+    )
+    exp.add_argument("--tol-mm", type=float, default=0.01, help="cubic chord tolerance (mm)")
+    exp.add_argument("--gap-mm", type=float, default=5.0, help="space between parts (mm)")
+    exp.add_argument(
+        "--draft", action="store_true", help="allow parts the owner hasn't approved (test file)"
+    )
     imp = sub.add_parser(
         "import-dxf", help="read a third-party DXF into reference part files (part-model.md)"
     )
@@ -165,6 +187,67 @@ def build_parser():
         help="drop outermost rectangles that hold parts (parts-sheet edges)",
     )
     return parser
+
+
+def _fit_coupon(args):
+    from pathlib import Path
+
+    import yaml
+
+    from balsa_vectorize.coupon import fit_coupon
+    from balsa_vectorize.dxf_export import export_dxf
+    from balsa_vectorize.part import notch_width, notches
+
+    offsets = [float(v) for v in args.offsets.split(",")]
+    plan, part = fit_coupon(spar_mm=args.spar_mm, offsets=offsets, sheet_mm=args.sheet_mm)
+    out = Path(args.out)
+    (out / "parts").mkdir(parents=True, exist_ok=True)
+    (out / "out").mkdir(exist_ok=True)
+    (out / "plan.yaml").write_text(yaml.safe_dump(plan, sort_keys=False))
+    (out / "parts" / "coupon.json").write_text(json.dumps(part, indent=2) + "\n")
+    files = []
+    for name, mode in (("coupon.dxf", "polyline"), ("coupon-lines.dxf", "lines")):
+        export_dxf([part], plan, out / "out" / name, entities=mode)
+        files.append(str(out / "out" / name))
+    _emit(
+        {
+            "out": str(out),
+            "files": files,
+            "offsets_mm": offsets,
+            "notch_widths_mm": [notch_width(n, plan) for n in notches(part)],
+            "size_mm": [
+                part["outline"]["segments"][0]["to"][0],
+                part["outline"]["segments"][1]["to"][1],
+            ],
+        }
+    )
+    return 0
+
+
+def _export_dxf(args):
+    from pathlib import Path
+
+    import yaml
+
+    from balsa_vectorize.dxf_export import DxfExportError, export_dxf
+
+    plan = yaml.safe_load(Path(args.plan).read_text())
+    parts = [json.loads(Path(p).read_text()) for p in args.parts]
+    try:
+        report = export_dxf(
+            parts,
+            plan,
+            Path(args.out),
+            entities=args.entities,
+            tol_mm=args.tol_mm,
+            gap_mm=args.gap_mm,
+            draft=args.draft,
+        )
+    except DxfExportError as exc:
+        _emit({"error": {"code": exc.code, "message": str(exc)}})
+        return 1
+    _emit(report)
+    return 0
 
 
 def _import_dxf(args):
@@ -432,6 +515,10 @@ def main(argv=None):
         return _synth_rib(args)
     if args.command == "import-dxf":
         return _import_dxf(args)
+    if args.command == "export-dxf":
+        return _export_dxf(args)
+    if args.command == "fit-coupon":
+        return _fit_coupon(args)
     if args.command == "trace":
         return _trace(args)
     if args.command == "compare":

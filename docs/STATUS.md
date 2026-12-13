@@ -68,7 +68,10 @@ fits (owner, 2026-12-11). Order:
 - [x] Notch detector (2026-12-12): fitted outline → un-notched outline + `notch` features,
       matched to materials (`across` too); unmatched widths flagged. `bv trace --plan`.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
-      This is the gate for building the capture rig.
+      This is the gate for building the capture rig. DXF export done (2026-12-13,
+      `bv export-dxf`); waits on a rib part file and the owner's test import and cut.
+      First cut: the fit coupon and synthetic rib R1 (owner steps in balsa-plans STATUS).
+- [ ] Kerf offset at export (refused for now when `kerf_mm` ≠ 0).
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
 - [ ] When CC or public-domain test files are first needed: revisit the approval rule for
       third-party files in this repo. Kept as "owner approves each" for now (owner, 2026-12-11).
@@ -105,6 +108,10 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-13 Fit coupon (`bv fit-coupon`): a strip with spar notches at size −0.2 to
+  +0.2 mm; one test cut gives the fit allowance, kerf included.
+- 2026-12-13 Laser DXF export (`bv export-dxf`): R2000, mm, layer CUT, notches at mated
+  size + fit, closed polylines or loose lines and arcs; unapproved parts need `--draft`.
 - 2026-12-13 DXF import (`bv import-dxf`): a plan's CAD or laser DXF → reference part files
   (`status: reference`) to compare traced parts against. Lines, arcs, bulged polylines,
   splines, ellipses, blocks; holes, labels, units from `$INSUNITS` or the caller; holding
