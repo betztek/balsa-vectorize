@@ -16,9 +16,8 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 1. Caudron formers (private repo): their stringer boxes fit as tabs with `--tol auto`,
    but measure about 0.85 of 1/16 in (1.6 mm) at the sheet's scale; `--notch-signs`
    waits for that scale question (private note).
-2. Colour separation as a `bv trace` option (L-29 ribs are blue over black; done as a
-   scratch step for W1..W6, private repo note), then L-29 part files once the spar boxes'
-   meaning is settled.
+2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
+   boxes' meaning is settled: notches to cut, or spar positions only.
    The vector path route (`bv pdf-paths`, PR 9) is the other thread's.
 3. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
@@ -95,6 +94,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-13 `bv trace --ink <colour> --thicken N` (colour separation, hairlines).
 - 2026-12-13 Dashed stretches of outline close the part.
 - 2026-12-13 Round noses stay curves when the stroke is known (L-29 W1 fit 0.07 mm).
 - 2026-12-13 Gaps where the outline turns are flagged (`bv trace --fit`).

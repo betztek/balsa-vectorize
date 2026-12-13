@@ -319,6 +319,29 @@ def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
     return loops
 
 
+INKS = ("grey", "blue", "red", "green")
+
+
+def ink_image(rgb, ink="grey", thicken=1):
+    """Grey image to trace from an RGB sheet: "grey" is luminance (ITU-R 601, as PIL's "L");
+    a colour keeps only ink of that colour, as 255 minus how far its channel stands above
+    the other two (black, white and other colours become paper). `thicken` (odd, px): a
+    minimum filter of that size, for hairlines a renderer breaks into specks."""
+    rgb = np.asarray(rgb)
+    if ink == "grey":
+        from PIL import Image
+
+        grey = np.asarray(Image.fromarray(rgb.astype(np.uint8), "RGB").convert("L"))
+    else:
+        c = rgb.astype(int)
+        k = {"red": 0, "green": 1, "blue": 2}[ink]
+        others = np.max(np.delete(c, k, axis=2), axis=2)
+        grey = (255 - np.clip(c[..., k] - others, 0, 255)).astype(np.uint8)
+    if thicken > 1:
+        grey = ndimage.minimum_filter(grey, size=thicken)
+    return grey
+
+
 def trace_sheet(image, dpi=300):
     """Outlines of the parts on a sheet: [{"outline_px": [[u, v], ...], "stroke_px": w,
     "bridges_px": [[[u0, v0], [u1, v1]], ...], "holes_px": [[[u, v], ...], ...], "flags": [...]}], in sheet px."""

@@ -402,3 +402,20 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   notch-mark tests.
 - Real: L-29 W4 now closes; raw trace 0.015 / 0.053 mm, fit max 0.079 mm against the PDF.
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Ink colour and hairlines in bv trace
+
+- Question: a plan that draws parts in a colour over other ink (L-29 ribs in blue over the
+  black wing, private repo) traces as a tangle in grey. Decision: `bv trace --ink
+  {grey,blue,red,green}`: a colour keeps only ink whose channel stands above the other
+  two (255 minus the excess), so black, white and other colours become paper. Default grey
+  is the old luminance (PIL "L"), unchanged.
+- Hairlines rendered from a vector PDF are one pixel wide at any dpi; anti-aliasing breaks
+  them into specks the bridging leaves alone. `--thicken N` (odd, px) darkens each pixel's
+  N x N neighbourhood first. Claude passes it when the stroke is a hairline; the tool
+  doesn't guess.
+- Also: an invalid option value (e.g. `--ink mauve`) now reports `bad_arguments`, not
+  `unknown_command`.
+- Real: `bv trace --ink blue --thicken 3 --fit` on L-29 W1 at 600 dpi gives the scratch
+  result (12 segments, tolerance 0.05 mm, no flags).
+- Status: Claude, owner review pending.

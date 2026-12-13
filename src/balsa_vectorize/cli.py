@@ -13,7 +13,8 @@ from balsa_vectorize import __version__
 
 class _JsonArgumentParser(argparse.ArgumentParser):
     def error(self, message):
-        code = "unknown_command" if "invalid choice" in message else "bad_arguments"
+        unknown = message.startswith("argument command: invalid choice")
+        code = "unknown_command" if unknown else "bad_arguments"
         _emit({"error": {"code": code, "message": message}})
         sys.exit(2)
 
@@ -28,6 +29,16 @@ def _tol(value):
     if not tol > 0:
         raise argparse.ArgumentTypeError(f"expected auto or a positive number of mm, got {value!r}")
     return tol
+
+
+def _thicken(value):
+    try:
+        size = int(value)
+    except ValueError:
+        size = 0
+    if size < 1 or size % 2 == 0:
+        raise argparse.ArgumentTypeError(f"expected an odd number of px, 1 or more, got {value!r}")
+    return size
 
 
 def _emit(obj):
@@ -54,6 +65,18 @@ def build_parser():
     tr.add_argument("image", help="sheet image (PNG)")
     tr.add_argument("--dpi", type=float, help="override the dpi stored in the image")
     tr.add_argument("--fit", action="store_true", help="also fit lines/arcs/cubics, in mm")
+    tr.add_argument(
+        "--ink",
+        choices=["grey", "blue", "red", "green"],
+        default="grey",
+        help="trace only ink of this colour (default grey: all dark ink)",
+    )
+    tr.add_argument(
+        "--thicken",
+        type=_thicken,
+        default=1,
+        help="darken each pixel's neighbourhood of this odd size, px: hairlines (default 1)",
+    )
     tr.add_argument(
         "--transform", help="sheet px -> part mm, JSON 2x3 [[a,b,c],[d,e,f]]; needed with --fit"
     )
@@ -130,7 +153,7 @@ def _trace(args):
     import numpy as np
     from PIL import Image
 
-    from balsa_vectorize.trace import trace_cells, trace_sheet
+    from balsa_vectorize.trace import ink_image, trace_cells, trace_sheet
 
     image = Image.open(args.image)
     dpi = args.dpi or image.info.get("dpi", (None,))[0]
@@ -138,7 +161,7 @@ def _trace(args):
         _emit({"error": {"code": "no_dpi", "message": "image states no dpi; pass --dpi"}})
         return 2
     dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
-    grey = np.asarray(image.convert("L"))
+    grey = ink_image(np.asarray(image.convert("RGB")), args.ink, args.thicken)
     if args.cells or args.border:
         outlines = trace_cells(grey, dpi=dpi, border=args.border)
     else:
