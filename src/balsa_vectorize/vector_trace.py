@@ -16,6 +16,7 @@ from balsa_vectorize.pdf import vector_paths
 
 TOL_MM = 0.02  # fit tolerance, part mm: CAD exports flatten curves within about this
 JOIN_MM = 0.05  # path ends closer than this join (page mm)
+MIN_SIZE_MM = 0.5  # a closed path smaller than this each way is a dot, not a part or hole
 
 
 class VectorTraceError(Exception):
@@ -29,6 +30,11 @@ def _inside_box(loop, box, tol):
     return x0 >= box[0] - tol and y0 >= box[1] - tol and x1 <= box[2] + tol and y1 <= box[3] + tol
 
 
+def _size(loop):
+    x0, y0, x1, y1 = di.exact_bbox(loop["start"], loop["segments"])
+    return x1 - x0, y1 - y0
+
+
 def trace_vector(pdf, page, box_mm, scale=1.0, plan=None, tol=TOL_MM, join_mm=JOIN_MM):
     """{"outlines": [...], "transform": page mm -> mm (y up), "open_paths": n, ...}."""
     paths = vector_paths(pdf, page, box_mm)["paths"]
@@ -40,6 +46,8 @@ def trace_vector(pdf, page, box_mm, scale=1.0, plan=None, tol=TOL_MM, join_mm=JO
         widths[f"p{k}"] = p.get("width_mm") or 0.0
     loops, open_paths, max_gap, branches, _ = di._chain(pieces, join_mm)
     loops = [di._orient(lp, ccw=False) for lp in loops if _inside_box(lp, box_mm, join_mm)]
+    dots = [lp for lp in loops if max(_size(lp)) < MIN_SIZE_MM]
+    loops = [lp for lp in loops if max(_size(lp)) >= MIN_SIZE_MM]
     if not loops:
         raise VectorTraceError("no_closed_path", "no closed path lies wholly inside the box")
 
@@ -110,6 +118,7 @@ def trace_vector(pdf, page, box_mm, scale=1.0, plan=None, tol=TOL_MM, join_mm=JO
         "transform": t.tolist(),
         "outlines": outlines,
         "open_paths": len(open_paths),
+        "dots": len(dots),
         "branch_points": branches,
         "max_gap_closed_mm": max_gap,
     }

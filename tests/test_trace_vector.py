@@ -47,6 +47,9 @@ def plan_dir(tmp_path):
     # A neighbour: a rectangle left of the rib reaching into the box.
     shape.draw_rect(pymupdf.Rect((ORIGIN[0] - 12) * PT, (ORIGIN[1] - 20) * PT,
                                  (ORIGIN[0] - 1) * PT, (ORIGIN[1] + 5) * PT))
+    # A dot: CAD exports leave zero-size closed paths; they are not parts or holes.
+    dot = page_pt((140.0, 12.0))
+    shape.draw_rect(pymupdf.Rect(dot.x, dot.y, dot.x + 0.01, dot.y + 0.01))
     shape.finish(color=(0, 0, 0), width=0.25)
     shape.commit()
     pdf = tmp_path / "plan.pdf"
