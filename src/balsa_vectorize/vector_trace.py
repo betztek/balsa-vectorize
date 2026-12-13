@@ -100,7 +100,7 @@ def _chained_parts(pieces, widths, box_mm, join_mm):
 GRID_MM = 0.01  # faces: path points are snapped to this grid (page mm) before noding
 
 
-def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM):
+def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False):
     """Parts as the faces of the noded path network: lines crossing a part, T-junctions and
     duplicate strokes split it into faces instead of breaking the chaining. Faces that are a
     hole in another face are its holes."""
@@ -149,6 +149,9 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM):
               if not any(abs(r.area - f.area) <= 1e-6 * max(f.area, 1e-9) and r.contains(
                   f.representative_point()) for r in rings)]
     stroke = max(widths.values(), default=0.0)
+    merged = 0
+    if merge and outers:
+        outers, merged = _merge_faces(outers)
     parts = []
     for f in sorted(outers, key=lambda f: -f.area):
         outer = list(f.exterior.coords)[:-1]
@@ -156,12 +159,50 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM):
                  if max(Polygon(r).bounds[2] - Polygon(r).bounds[0],
                         Polygon(r).bounds[3] - Polygon(r).bounds[1]) >= MIN_SIZE_MM]
         parts.append((outer, holes, stroke))
-    info = {"faces": len(outers), "dots": len(dots), "open_paths": None}
+    info = {"faces": len(outers), "dots": len(dots), "open_paths": None,
+            "faces_merged": merged}
     return parts, info
 
 
+def _merge_faces(faces):
+    """One part from the largest face: faces touching one of its holes along a line are
+    more of that hole (a cross-shaped slot drawn as a box and squares); faces touching its
+    outline along a line are more of the part (LE and TE stock strips drawn across it),
+    repeated until nothing changes. Returns (faces left, how many were merged)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    def shares_edge(a, b):
+        return a.boundary.intersection(b.boundary).length > GRID_MM
+
+    rest = sorted(faces, key=lambda f: -f.area)
+    body, rest = rest[0], rest[1:]
+    voids, merged = [], 0
+    changed = True
+    while changed:
+        changed = False
+        holes = [Polygon(r) for r in body.interiors] + voids
+        for f in list(rest):
+            if any(shares_edge(f, h) for h in holes) and Polygon(body.exterior).contains(
+                f.representative_point()
+            ):
+                voids.append(f)
+            elif shares_edge(f, body):
+                body = unary_union([body, f])
+            else:
+                continue
+            rest.remove(f)
+            merged += 1
+            changed = True
+    if voids:
+        body = body.difference(unary_union(voids))
+    if body.geom_type != "Polygon":
+        body = max(body.geoms, key=lambda g: g.area)
+    return [body] + rest, merged
+
+
 def trace_vector(pdf, page, box_mm, scale=1.0, plan=None, tol=TOL_MM, join_mm=JOIN_MM,
-                 ink="grey", inner="holes", faces=False):
+                 ink="grey", inner="holes", faces=False, merge=False):
     """{"outlines": [...], "transform": page mm -> mm (y up), "open_paths": n, ...}.
 
     ink: keep only stroked paths of this colour (grey: every path). inner: loops inside a
@@ -179,7 +220,7 @@ def trace_vector(pdf, page, box_mm, scale=1.0, plan=None, tol=TOL_MM, join_mm=JO
         pieces.append((tuple(p["start"]), p["segments"], bool(p.get("closed")), f"p{k}", None))
         widths[f"p{k}"] = p.get("width_mm") or 0.0
     if faces:
-        parts, info = _face_parts(pieces, widths, box_mm, join_mm)
+        parts, info = _face_parts(pieces, widths, box_mm, join_mm, merge)
     else:
         parts, info = _chained_parts(pieces, widths, box_mm, join_mm)
     if not parts:

@@ -184,3 +184,37 @@ def test_faces_split_a_part_crossed_by_a_line(tmp_path):
     (hole,) = body["holes"]
     assert "outline" in hole  # a square, not a circle
     assert out["faces"] == 2
+
+
+def test_merge_joins_strips_to_the_part_and_arms_to_its_hole(tmp_path):
+    # Topsy W2 style: lines across the nose and tail (LE and TE stock), and a cross-shaped
+    # slot drawn as a box with two squares on it. --merge: the part is the whole outline,
+    # the slot is box + arms.
+    doc = pymupdf.open()
+    page = doc.new_page(width=300 * PT, height=200 * PT)
+    shape = page.new_shape()
+    r1 = rib_r1()["outline"]
+    pts = [page_pt(p) for p in flatten(r1["start"], r1["segments"])]
+    shape.draw_polyline(pts + [pts[0]])
+    shape.draw_line(page_pt((3.0, 0.0)), page_pt((3.0, 12.0)))  # LE stock, overshooting
+    shape.draw_line(page_pt((140.0, -1.0)), page_pt((140.0, 6.0)))  # TE stock
+    for rect in (((50.0, 7.0), (80.0, 10.0)), ((63.0, 4.0), (66.0, 7.0)),
+                 ((63.0, 10.0), (66.0, 13.0))):
+        (a, b), (c, d) = rect
+        q = [page_pt(p) for p in ((a, b), (c, b), (c, d), (a, d))]
+        shape.draw_polyline(q + [q[0]])
+    shape.finish(color=(0, 0, 0), width=0.1)
+    shape.commit()
+    doc.save(tmp_path / "p.pdf")
+    box = f"{ORIGIN[0] - 3},{ORIGIN[1] - 12},{ORIGIN[0] + 78},{ORIGIN[1] + 3}"
+    out = json.loads(run_cli("trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale",
+                             str(SCALE), "--faces", "--merge").stdout)
+    (part,) = out["outlines"]
+    xs = [p[0] for p in part["outline_px"]]
+    assert (max(xs) - min(xs)) * SCALE == pytest.approx(150.0, abs=0.05)
+    (hole,) = part["holes"]
+    from balsa_vectorize.geometry import flatten as fl
+    hp = fl(hole["outline"]["start"], hole["outline"]["segments"])
+    area = 0.5 * abs(sum(hp[i][0] * hp[i - 1][1] - hp[i - 1][0] * hp[i][1]
+                         for i in range(len(hp))))
+    assert area == pytest.approx(30 * 3 + 2 * 3 * 3, abs=1.0)  # box + two arms, part mm²
