@@ -327,3 +327,25 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   the outline away from gaps. Next if it matters: flag a bridged gap that sits where the
   outline turns.
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Fit tolerance from the drawing
+
+- Question: at the fixed 0.05 mm, worn or hand-drawn lines fit as runs of short pieces
+  (old-print R1: 31–39 segments where the truth has 14; a 1938 hand-drawn former: 72).
+  Decision: `bv trace --fit` takes `--tol auto` (default) or a number of mm. Auto: three
+  times the RMS distance of the drawing's straight edges (spans of at least 8 mm (5/16 in)
+  between corners, within 0.3 mm of one line, trusted points only) from their lines, kept
+  within 0.05–0.2 mm (0.002–0.008 in). No straight edge: 0.05 mm. Each outline reports
+  `fit_tol_mm`. The factor 3, the span length and the 0.2 mm cap are assumed.
+- Why straight edges: a straight edge is the one shape whose true form is known without
+  the plan; how far the drawn one wanders is the drawing's error. A local noise measure
+  (residual of 1 mm windows) could not tell clean from old-print (0.005 mm both): old-print
+  wobble is slow (15 mm wavelength).
+- Synthetic: wobbly squares (sine of amplitude A: RMS A/sqrt(2)) give 3A/sqrt(2); a half
+  disc's arc is not measured; clean sheets keep 0.05 mm. Old-print seeds 1-3: auto picks
+  0.11–0.13 mm, at least a third fewer segments, R1 17–18 and F1 13–15 (truth 14 and 12),
+  errors within the trace limits (mean 0.024–0.045 mm, max 0.10–0.19 mm; at 0.05 mm: mean
+  0.029–0.033, max 0.10–0.19 mm). The cost: up to 0.015 mm more mean error on R1's curves.
+- Real scan (Caudron formers, private repo): auto picks 0.11–0.2 mm, segments drop 2–4x,
+  and the stringer boxes on F-4, F-5 and F-7 now fit as three straight sides.
+- Status: Claude, owner review pending.

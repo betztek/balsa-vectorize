@@ -191,3 +191,22 @@ def test_trace_notch_signs_turns_drawn_boxes_into_notches(tmp_path):
     (o,) = json.loads(result.stdout)["outlines"]
     assert [n["mates"] for n in o["notches"]] == [STRINGER_MATERIAL] * 3
     assert o["flags"] == []
+
+
+def test_trace_fit_reports_its_tolerance_and_takes_a_fixed_one(tmp_path):
+    assert run_cli("synth-rib", "--out", str(tmp_path)).returncode == 0
+    part = json.loads((tmp_path / "parts" / "r1.json").read_text())
+    args = ["trace", str(tmp_path / "sheets" / "sheet1.png"), "--fit", "--transform",
+            json.dumps(part["provenance"]["transform"])]
+    (auto,) = json.loads(run_cli(*args).stdout)["outlines"]
+    assert auto["fit_tol_mm"] == pytest.approx(0.05)  # clean lines: the default
+    result = run_cli(*args, "--tol", "0.1")
+    assert result.returncode == 0, result.stderr
+    (fixed,) = json.loads(result.stdout)["outlines"]
+    assert fixed["fit_tol_mm"] == pytest.approx(0.1)
+
+
+def test_trace_rejects_a_bad_tolerance(tmp_path):
+    result = run_cli("trace", str(tmp_path / "x.png"), "--fit", "--tol", "-1")
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["error"]["code"] == "bad_arguments"

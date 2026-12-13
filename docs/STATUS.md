@@ -13,12 +13,12 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 
 ## Next session
 
-1. Apply `--notch-signs` to the Caudron F-4..F-7 crops (private repo) and compare with
-   the plan's stringer list; then flag bridged gaps where the outline turns (notches
-   missed next to a gap, `docs/DECISIONS.md` 2026-12-13).
+1. Flag bridged gaps where the outline turns: a notch next to a gap is missed, not
+   flagged (`docs/DECISIONS.md` 2026-12-13). Caudron formers (private repo): their
+   stringer boxes now fit as tabs, but measure about 0.85 of 1/16 in (1.6 mm) at the
+   sheet's scale; `--notch-signs` waits for that scale question (private note).
 2. Try the tracer on the L-29 ribs (vector PDF, balsa-plans PR 9).
-3. Noise-adaptive fit tolerance, so worn straight lines come out as one line.
-4. Printwood scans whose lines stop short of the image edge: extend line ends to a
+3. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
 
@@ -93,6 +93,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-13 Fit tolerance from the drawing (`bv trace --tol auto`, the default).
 - 2026-12-13 Notches on arc edges (cut, render, detect); notch signs as notches
   (`--notch-signs`); fitter keeps adjacent notch corners.
 - 2026-12-12 Dashed notch signs not bridged into tabs; synthetic notch marks.

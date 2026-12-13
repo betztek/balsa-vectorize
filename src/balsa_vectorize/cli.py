@@ -18,6 +18,18 @@ class _JsonArgumentParser(argparse.ArgumentParser):
         sys.exit(2)
 
 
+def _tol(value):
+    if value == "auto":
+        return value
+    try:
+        tol = float(value)
+    except ValueError:
+        tol = 0.0
+    if not tol > 0:
+        raise argparse.ArgumentTypeError(f"expected auto or a positive number of mm, got {value!r}")
+    return tol
+
+
 def _emit(obj):
     print(json.dumps(obj))
 
@@ -44,6 +56,13 @@ def build_parser():
     tr.add_argument("--fit", action="store_true", help="also fit lines/arcs/cubics, in mm")
     tr.add_argument(
         "--transform", help="sheet px -> part mm, JSON 2x3 [[a,b,c],[d,e,f]]; needed with --fit"
+    )
+    tr.add_argument(
+        "--tol",
+        type=_tol,
+        default="auto",
+        help="fit tolerance, mm, or auto (default): from how far the drawing's straight "
+        "edges wander",
     )
     tr.add_argument("--plan", help="plan.yaml: with --fit, find notches and match materials")
     tr.add_argument(
@@ -125,7 +144,7 @@ def _trace(args):
     else:
         outlines = trace_sheet(grey, dpi=dpi)
     if args.fit:
-        from balsa_vectorize.fit import fit_outline
+        from balsa_vectorize.fit import drawing_tolerance, fit_outline
         from balsa_vectorize.holes import fit_hole
 
         if not args.transform:
@@ -143,7 +162,10 @@ def _trace(args):
             plan = yaml.safe_load(Path(args.plan).read_text())
         for o in outlines:
             untrusted = [q for b in o.get("bridges_px", []) for q in to_mm(b)]
-            o["outline"] = fit_outline(to_mm(o["outline_px"]), untrusted=untrusted)
+            pts = to_mm(o["outline_px"])
+            tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
+            o["fit_tol_mm"] = tol
+            o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted)
             fitted = [fit_hole(to_mm(h)) for h in o.get("holes_px", [])]
             o["holes"] = [h for h in fitted if h["type"] == "hole"]
             hole_flags = [h["message"] for h in fitted if h["type"] == "flag"]

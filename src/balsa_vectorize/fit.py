@@ -37,6 +37,10 @@ MAX_DEPTH = 8
 MIN_LINE_MM = 2.0  # shortest line, inside a smooth span, worth its own segment
 MIN_ARC_MM = 3.0
 MAX_ARC_RADIUS_MM = 2000.0
+AUTO_SPAN_MM = 8.0  # straight spans at least this long measure the drawing's wobble
+AUTO_STRAIGHT_MM = 0.3  # a span straying further from its line is not a straight edge
+AUTO_K = 3.0  # tolerance = AUTO_K x the wobble's RMS
+AUTO_MAX_MM = 0.2
 
 
 def _resample(poly, step):
@@ -371,18 +375,51 @@ def _fit_run(pts, tol, depth=0):
     return left + [_primitive(kind, pts, i, j)] + right
 
 
+def _prepare(poly, untrusted):
+    p, step = _resample(poly, STEP_MM)
+    if _signed_area(p) < 0:
+        p = p[::-1].copy()
+    trust = np.ones(len(p), dtype=bool)
+    for q in untrusted:
+        trust &= np.hypot(*(p - np.asarray(q, float)).T) > UNTRUSTED_MM
+    return p, step, trust
+
+
+def drawing_tolerance(poly, untrusted=()):
+    """Fit tolerance for this drawing, mm: AUTO_K times the RMS distance of its straight
+    edges (spans between corners, at least AUTO_SPAN_MM, within AUTO_STRAIGHT_MM of one
+    line) from their lines, kept within [TOL_MM, AUTO_MAX_MM]. A hand-drawn or worn line
+    wanders; a segment may stray as far. No straight edge: TOL_MM."""
+    p, step, trust = _prepare(poly, untrusted)
+    n = len(p)
+    corners = _place_corners(p, step, _corner_candidates(p, step), trust)
+    ex = round(EXCLUDE_MM / step)
+    residuals = []
+    for j, (i, _) in enumerate(corners):
+        gap = (corners[(j + 1) % len(corners)][0] - i) % n or n
+        if gap * step < AUTO_SPAN_MM:
+            continue
+        idx = [(i + m) % n for m in range(ex, gap - ex)]
+        q = p[[k for k in idx if trust[k]]]
+        if len(q) < 3:
+            continue
+        c, d = _fit_line(q)
+        r = (q - c) @ np.array([-d[1], d[0]])
+        if np.abs(r).max() <= AUTO_STRAIGHT_MM:
+            residuals.append(r)
+    if not residuals:
+        return TOL_MM
+    rms = float(np.sqrt(np.mean(np.concatenate(residuals) ** 2)))
+    return min(max(AUTO_K * rms, TOL_MM), AUTO_MAX_MM)
+
+
 def fit_outline(poly, tol=TOL_MM, untrusted=()):
     """Closed polyline in part mm -> {"start": [x, y], "segments": [...]}, counterclockwise.
     `tol`: how far a fitted segment may stray from the polyline, mm. `untrusted`: points
     (mm) the tracer drew itself, such as bridged breaks; outline within UNTRUSTED_MM of
     them is not used to fit or to place corners."""
-    p, step = _resample(poly, STEP_MM)
-    if _signed_area(p) < 0:
-        p = p[::-1].copy()
+    p, step, trust = _prepare(poly, untrusted)
     n = len(p)
-    trust = np.ones(n, dtype=bool)
-    for q in untrusted:
-        trust &= np.hypot(*(p - np.asarray(q, float)).T) > UNTRUSTED_MM
     corners = _place_corners(p, step, _corner_candidates(p, step), trust)
     if not corners:
         corners = [(0, p[0]), (n // 2, p[n // 2])]  # smooth closed curve: two spans
