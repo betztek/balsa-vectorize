@@ -11,7 +11,10 @@ def fit_for(material_id, plan):
 
 
 def notch_width(notch, plan):
-    """Mated material's thickness or width (per `across`, measured if known) + its fit."""
+    """Mated material's thickness or width (per `across`, measured if known) + its fit.
+    A notch that mates nothing yet (`mates: null`) keeps the width traced from the drawing."""
+    if notch["mates"] is None:
+        return notch["measured_width_mm"]
     mated = {m["id"]: m for m in plan["materials"]}[notch["mates"]]
     across = notch.get("across", "thickness")
     if across == "thickness":

@@ -110,3 +110,13 @@ def test_make_part_refuses_an_unknown_region(r1):
                      "--out", str(tmp_path / "x"))
     assert result.returncode != 0
     assert json.loads(result.stdout)["error"]["code"] == "unknown_region"
+
+
+def test_unmatched_notch_renders_at_its_measured_width():
+    """part-model.md: a traced notch matching no material has `mates: null` and
+    `measured_width_mm`; rendering and compare use that width as drawn (no fit)."""
+    from balsa_vectorize.part import notch_width
+
+    plan = {"materials": [], "fit": {"default": {"fit_mm": 0.3, "kerf_mm": 0.0}}}
+    notch = {"type": "notch", "mates": None, "measured_width_mm": 5.715}
+    assert notch_width(notch, plan) == 5.715
