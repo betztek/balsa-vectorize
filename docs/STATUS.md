@@ -13,9 +13,12 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 
 ## Next session
 
-1. Try the tracer on real scans (Caudron formers, L-29 ribs in balsa-plans PR 9).
-2. Noise-adaptive fit tolerance, so worn straight lines come out as one line.
-3. Printwood scans whose lines stop short of the image edge: extend line ends to a
+1. Notch signs drawn as boxes on the outline (Caudron F-4..F-7, `docs/DECISIONS.md`):
+   option to turn a tab of a mated stock's width into a notch; needs notches on arcs in
+   `.claude/rules/part-model.md` first.
+2. Try the tracer on the L-29 ribs (vector PDF, balsa-plans PR 9).
+3. Noise-adaptive fit tolerance, so worn straight lines come out as one line.
+4. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
 
@@ -49,7 +52,7 @@ fits (owner, 2026-12-11). Order:
       (CAD-flattened bitmap, 2026-12-12): mean ≤ 0.06 mm, max ≤ 0.26 mm vs its CAD.
       Lines and letters touching an outline are trimmed off (2026-12-12).
       Paper-cell mode for printwood and shared lines: `bv trace --cells --border`.
-      Next: real scans.
+      Dashed notch signs stay loose. Real scan (Caudron formers): asymmetry 0.08 mm mean.
 - [x] Notch detector (2026-12-12): fitted outline → un-notched outline + `notch` features,
       matched to materials (`across` too); unmatched widths flagged. `bv trace --plan`.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
@@ -90,6 +93,7 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-12 Dashed notch signs not bridged into tabs; synthetic notch marks.
 - 2026-12-12 Cell tracing (`--cells --border`), synthetic printwood sheet.
 - 2026-12-12 Leaders and letters touching outlines trimmed; synthetic leaders and letters.
 - 2026-12-12 Real-plan check; image-edge flag; `bv compare --register`.

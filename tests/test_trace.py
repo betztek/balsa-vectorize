@@ -39,8 +39,8 @@ def px_to_mm(transform, pts):
 
 def score(out, away_mm=0.0):
     """Contour error of each truth part against its closest traced outline. With away_mm,
-    also the error over samples further than that from every recorded break, leader and
-    letter."""
+    also the error over samples further than that from every recorded break, leader,
+    letter and notch mark."""
     plan = yaml.safe_load(out["plan"].read_text())
     image = np.asarray(Image.open(out["sheet"]))
     traced = trace_sheet(image)
@@ -54,7 +54,8 @@ def score(out, away_mm=0.0):
         errors[part["id"]] = contour_error(best, truth)
         if away_mm:
             truth_yaml = yaml.safe_load(out["truth"].read_text())
-            marks = truth_yaml["breaks"] + truth_yaml.get("leaders", []) + truth_yaml.get("letters", [])
+            marks = truth_yaml["breaks"] + truth_yaml.get("leaders", [])
+            marks += truth_yaml.get("letters", []) + truth_yaml.get("notch_marks", [])
             breaks = np.array([b["at"] for b in marks if b["part"] == part["id"]])
             d = []
             for a, b in [(best, truth), (truth, best)]:
@@ -153,6 +154,25 @@ def test_letters_touching_an_outline_are_not_part_of_it(tmp_path, writer, preset
 
     out = writer(tmp_path, degrade=dataclasses.replace(Degrade.preset(preset), letters=3), seed=seed)
     _, errors = score(out, away_mm=1.5)
+    for part_id, e in errors.items():
+        if preset == "clean":
+            assert e["max_mm"] <= 0.25, (part_id, e)
+            assert e["away"]["max_mm"] <= 0.15, (part_id, e)
+        else:
+            assert e["max_mm"] <= 1.0, (part_id, e)
+            assert e["away"]["max_mm"] <= 0.3, (part_id, e)
+
+
+@pytest.mark.parametrize("writer", [write_rib_plan, write_sample_sheet], ids=["rib", "sheet"])
+@pytest.mark.parametrize("preset, seed", [("clean", 0), ("old-print", 1), ("old-print", 2)])
+def test_dashed_notch_marks_are_not_traced_as_tabs(tmp_path, writer, preset, seed):
+    """Old plans mark a notch as a dashed box standing on the outline. Bridging must not
+    close the dashes into a tab, while real breaks still get bridged. Limits as for
+    letters: a mark's base may leave up to 1.5 px on the stroke."""
+    import dataclasses
+
+    degrade = dataclasses.replace(Degrade.preset(preset), notch_marks=4)
+    _, errors = score(writer(tmp_path, degrade=degrade, seed=seed), away_mm=1.5)
     for part_id, e in errors.items():
         if preset == "clean":
             assert e["max_mm"] <= 0.25, (part_id, e)

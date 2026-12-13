@@ -19,6 +19,7 @@ from balsa_vectorize.degrade import (
     hatch_lines,
     leader_lines,
     letter_rings,
+    notch_marks,
     paper_matrix,
     pick_breaks,
     point_at,
@@ -262,7 +263,8 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
         "skew_deg": d.skew_deg,
         "references": [],
     }
-    strokes, hatch, breaks, leaders, letters, part_paths = [], [], [], [], [], []
+    strokes, hatch, breaks, leaders, letters, marks = [], [], [], [], [], []
+    part_paths = []
     for (part, at, _), l in zip(placed, lin, strict=True):
         # Part mm -> sheet px: [u, v] = a @ [x, y] + b
         a = k * m @ l
@@ -306,6 +308,13 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
             for anchor, line in leader_lines(pts, s, total, d.leaders, d.leader_mm, rng):
                 strokes.append((to_px(line), False))
                 leaders.append({"part": part["id"], "at": anchor, "to": line[1].tolist()})
+        if d.notch_marks:
+            pts, s, total = densify(poly)
+            for anchor, dashes in notch_marks(
+                pts, s, total, d.notch_marks, d.mark_mm, d.dash_mm, rng
+            ):
+                strokes += [(to_px(dash), False) for dash in dashes]
+                marks.append({"part": part["id"], "at": anchor})
         if d.letters:
             pts, s, total = densify(poly)
             rings = letter_rings(pts, s, total, d.letters, d.letter_mm, LINE_MM, rng)
@@ -340,6 +349,8 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
         truth["leaders"] = leaders
     if letters:
         truth["letters"] = letters
+    if marks:
+        truth["notch_marks"] = marks
     truth_path.write_text(yaml.safe_dump(truth, sort_keys=False))
     return {"plan": plan_path, "sheet": sheet_path, "parts": part_paths, "truth": truth_path}
 

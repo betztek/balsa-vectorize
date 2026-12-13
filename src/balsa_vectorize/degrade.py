@@ -6,6 +6,7 @@ change the image.
 """
 
 import dataclasses
+import itertools
 import math
 
 import numpy as np
@@ -24,6 +25,9 @@ class Degrade:
     hatch_line_mm: float = 0.15
     leaders: int = 0  # annotation lines touching each outline from outside
     leader_mm: float = 8.0
+    notch_marks: int = 0  # dashed 3-sided boxes standing on each outline (old plans' notch sign)
+    mark_mm: tuple = (1.6, 2.4)  # the box's width along the edge and height outward
+    dash_mm: tuple = (0.8, 0.5)  # dash and gap lengths
     letters: int = 0  # "O"s touching each outline from outside (a label's letter)
     letter_mm: float = 2.0  # the O's outer diameter, ink included
     paper: float = 255.0  # grey levels
@@ -56,6 +60,7 @@ class Degrade:
     def as_dict(self):
         d = dataclasses.asdict(self)
         d["shrink"] = list(self.shrink)
+        d["mark_mm"], d["dash_mm"] = list(self.mark_mm), list(self.dash_mm)
         return d
 
 
@@ -185,6 +190,41 @@ def letter_rings(pts, s, total, n, diameter, line_mm, rng, tries=200):
         apart = all(np.hypot(*(anchor - a)) >= 3.0 for a, _, _ in out)
         if clear and apart:
             out.append((anchor.tolist(), centre.tolist(), r))
+    return out
+
+
+def notch_marks(pts, s, total, n, size, dash, rng, tries=200):
+    """n dashed boxes, open toward the part, standing on the closed CCW outline `pts`
+    from outside (an old plan's sign for a notch to cut), 5 mm or more apart and clear of
+    the part. Returns [(anchor, [dash polylines])], part mm."""
+    from scipy import spatial
+
+    tree = spatial.cKDTree(pts)
+    w, h = size
+    on, off = dash
+    out = []
+    for _ in range(tries):
+        if len(out) == n:
+            break
+        c = rng.uniform(0, total)
+        anchor = np.array(point_at(pts, s, c))
+        ahead = np.array(point_at(pts, s, (c + 0.2) % total))
+        t = (ahead - anchor) / max(np.hypot(*(ahead - anchor)), 1e-12)
+        nrm = np.array([t[1], -t[0]])  # outward
+        corners = [anchor - w / 2 * t, anchor - w / 2 * t + h * nrm, anchor + w / 2 * t + h * nrm,
+                   anchor + w / 2 * t]
+        top = corners[1] + np.linspace(0, 1, 20)[:, None] * (corners[2] - corners[1])
+        if tree.query(top)[0].min() < 0.8 * h or any(np.hypot(*(anchor - a)) < 5 for a, _ in out):
+            continue
+        dashes = []
+        for a, b in itertools.pairwise(corners):
+            length = np.hypot(*(b - a))
+            u = (b - a) / length
+            x = 0.0
+            while x < length:
+                dashes.append(np.array([a + x * u, a + min(x + on, length) * u]))
+                x += on + off
+        out.append((anchor.tolist(), dashes))
     return out
 
 

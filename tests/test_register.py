@@ -43,3 +43,14 @@ def test_scale_is_reported_when_asked():
     scaled = register(moved, ref, scale=True)
     assert scaled["scale"] == pytest.approx(1.004, abs=2e-4)
     assert contour_error(scaled["points"], ref)["max_mm"] < 0.02
+
+
+def test_mirror_can_be_ruled_out():
+    """An asymmetric part against its own mirror image: allowed, the mirror is found and
+    the fit is exact; ruled out, the misfit shows."""
+    ref = np.asarray(outline_polyline(rib_r1(), PLAN))
+    mirrored = pose(ref, 0, [0.0, 0.0], mirror=True)
+    assert contour_error(register(mirrored, ref)["points"], ref)["max_mm"] < 0.01
+    kept = register(mirrored, ref, allow_mirror=False)
+    assert kept["mirror"] is False
+    assert contour_error(kept["points"], ref)["max_mm"] > 1.0

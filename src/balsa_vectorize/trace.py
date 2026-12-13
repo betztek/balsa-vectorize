@@ -2,7 +2,9 @@
 
 1. Ink = pixels darker than halfway between paper and ink grey; specks smaller than MIN_SPECK_MM2 dropped.
 2. Broken lines are bridged: each skeleton endpoint is joined to the nearest skeleton
-   pixel within BRIDGE_MM that is not on its own branch. (Endpoint-to-endpoint failed: a
+   pixel within BRIDGE_MM that is not on its own branch. A loose piece under DASH_MM is
+   bridged from only if each of its ends has a long piece straight ahead (an outline
+   fragment); otherwise it is a dash and stays loose. (Endpoint-to-endpoint failed: a
    hatch line meeting a break's end leaves no endpoint there. A morphological closing was
    rejected: wide enough to seal breaks, it also seals a 1/16" (1.6 mm) notch.)
 3. Outside = background reachable from the sheet edge. Each other connected region is a
@@ -24,6 +26,7 @@ from skimage import draw, filters, measure, morphology
 
 BRIDGE_MM = 1.2  # longest gap bridged (assumed; old-print breaks are 0.8 mm before blur)
 COS_AHEAD = np.cos(np.radians(35))  # a bridge continues the line within 35 degrees
+DASH_MM = 3.0  # loose ink shorter than this may be a dash, or a dashed corner (assumed)
 MIN_SPECK_MM2 = 0.05  # ink blobs smaller than this are noise
 MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed)
 MIN_HOLE_MM = 2.0  # narrower paper regions are hatching gaps, not holes (assumed)
@@ -86,14 +89,22 @@ def bridge_gaps(ink, dpi):
     pixels = np.argwhere(skeleton)
     tree = spatial.cKDTree(pixels)
     reach = BRIDGE_MM * dpi / MM_PER_IN
+    # Dashes (a dashed notch sign, a centre line) stay loose: joined, they'd close shapes
+    # the plan leaves open. A short piece is bridged from only when every one of its ends
+    # has a long piece straight ahead: a fragment of a broken outline, not a dash.
+    pieces, _ = ndimage.label(skeleton, structure=np.ones((3, 3)))
+    is_long = np.bincount(pieces.ravel()) >= DASH_MM * dpi / MM_PER_IN
+    plans = []  # (end, target, ahead target on a long piece?)
     for end in ends:
         own = _own_branch(skeleton, end, int(2 * reach))
         near = [pixels[k] for k in tree.query_ball_point(end, reach) if tuple(pixels[k]) not in own]
         if not near:
+            plans.append((end, None, False))
             continue
         # The line's direction at the end: from the branch pixels ~a stroke width back.
         back = [np.array(q) for q, n in own.items() if 3 <= n <= 6]
         target = min(near, key=lambda p: np.hypot(*(p - end)))
+        long_ahead = False
         if back:
             heading = end - np.mean(back, axis=0)
             heading /= max(np.hypot(*heading), 1e-9)
@@ -102,6 +113,17 @@ def bridge_gaps(ink, dpi):
             ]
             if ahead:
                 target = min(ahead, key=lambda p: np.hypot(*(p - end)))
+                long_ahead = bool(is_long[pieces[tuple(target)]])
+        plans.append((end, target, long_ahead))
+    fragment = {}  # short piece -> all its ends face a long piece
+    for end, _, long_ahead in plans:
+        piece = pieces[tuple(end)]
+        if not is_long[piece]:
+            fragment[piece] = fragment.get(piece, True) and long_ahead
+    for end, target, _ in plans:
+        piece = pieces[tuple(end)]
+        if target is None or not (is_long[piece] or fragment[piece]):
+            continue
         bridges.append((end, target))
         rr, cc = draw.line(*end, *target)
         for dr in (-1, 0, 1):
@@ -299,6 +321,8 @@ def trace_sheet(image, dpi=300):
         )
         # EDT measures to sub-pixel centres: + half a sub-pixel.
         contours = measure.find_contours(fine, width / 2 + 0.5 / ZOOM)
+        if not contours:  # an enclosed sliver thinner than half a stroke: not a part
+            continue
         uv = _to_sheet(max(contours, key=len), r0, c0)
         holes = _holes(
             np.pad(np.asarray(image, dtype=float)[crop], 1, mode="constant", constant_values=255),

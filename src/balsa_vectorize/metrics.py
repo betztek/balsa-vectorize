@@ -130,12 +130,13 @@ def _similarity(a, b, scale):
     return k, rot, cb - k * rot @ ca
 
 
-def register(points, reference, scale=False, iterations=80):
+def register(points, reference, scale=False, iterations=80, allow_mirror=True):
     """Align a traced outline in an unknown pose to a reference outline (both closed
     polylines, mm) by iterative closest points (to the reference's segments) from 24 start angles, mirrored and not.
     With scale, a uniform scale is fitted after the rigid fit converges (it is unstable
     from a cold start). Returns {"points", "matrix" (2x3, points -> reference frame),
-    "mirror", "scale"}."""
+    "mirror", "scale"}. allow_mirror=False keeps the handedness (e.g. to measure a
+    part's asymmetry against its own mirror image)."""
     src = resample(np.asarray(points, dtype=float), 4 * SAMPLE_MM)
     ref = resample(np.asarray(reference, dtype=float), SAMPLE_MM)
     tree = spatial.cKDTree(ref)
@@ -165,7 +166,7 @@ def register(points, reference, scale=False, iterations=80):
         return m, t, foot(p @ m.T + t)[1].mean()
 
     best = None
-    for mirror in (False, True):
+    for mirror in (False, True) if allow_mirror else (False,):
         flip = np.diag([-1.0, 1.0]) if mirror else np.eye(2)
         p0 = src @ flip.T
         for deg in range(0, 360, 15):

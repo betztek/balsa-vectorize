@@ -271,3 +271,24 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Large crops refine less (sub-pixel zoom capped at 40 M px): a full 600 dpi page ran
   out of memory at 4x.
 - Status: Claude, owner review pending.
+
+## 2026-12-12 Dashed notch signs and short pieces
+
+- Question: old plans draw a notch to cut as a dashed box standing on the outline (the
+  stringer's section). Bridging closed the dashes into a tab. Decision: a loose piece
+  under 3 mm (DASH_MM, assumed: a dash, or a dashed corner's L) is bridged from only when
+  each of its ends has a long piece straight ahead, as an outline fragment between two
+  breaks does; otherwise it stays loose and trims off as an attached line. Long pieces
+  bridge as before, to anything, short pieces included.
+- Synthetic: `Degrade.notch_marks` (dashed boxes, 1.6 x 2.4 mm, dashes 0.8 / 0.5 mm).
+  Limits as for letters. The first rule (never bridge from short pieces) broke an
+  old-print sheet: an outline fragment between two close breaks lost its bridges and the
+  part leaked; the fragment rule fixed it.
+- Real scan (1938 plan, 200 dpi, private repo): its notch boxes are nearly solid "∩"
+  shapes over 3 mm, so they still close into tabs there. Formers without them trace with
+  a left-right asymmetry (outline vs its own mirror image) of 0.08–0.10 mm mean, 0.29–0.84
+  mm max. The fix that plan needs is semantic: turn tabs of a stringer's width into
+  notches, which also needs notches on arcs (part-model: line edges only). In STATUS.
+- Also: a region with no centreline (thinner than half a stroke) no longer crashes the
+  tracer (found on that scan with bridging off; defensive, no synthetic case).
+- Status: Claude, owner review pending.
