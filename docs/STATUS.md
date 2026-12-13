@@ -72,6 +72,11 @@ fits (owner, 2026-12-11). Order:
 - [x] Trace to part file (2026-12-13): `bv make-part` turns one traced outline and a plan.yaml
       region into `parts/<id>.json`, provenance from sheet px. First real part: Jimmie Allen
       root rib, 0.05 mm mean vs the designer's parts DXF.
+- [x] Vector plans to parts (2026-12-13): `bv trace-vector` (paths in a box → chained loops →
+      fitted outline, notches, holes; `--ink`, `--inner flag`). Fournier RF4 ribs within
+      0.04 mm mean of the designer's laser file.
+- [ ] Vector parts whose drawing has a line across them (RF4 W1, W2: sheeting edge splits
+      the outline into loops).
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig. DXF export done (2026-12-13,
       `bv export-dxf`); waits on a rib part file and the owner's test import and cut.
@@ -112,6 +117,8 @@ After the Phase 1 gate (physical):
 - (none yet)
 
 ## Done (recent)
+
+- 2026-12-13 `bv trace-vector`: parts from vector PDFs; notch walls into neighbouring arcs.
 
 - 2026-12-13 `bv make-part` (trace → part file); 900 dpi pages open; a strip wins a
   same-size tie with a sheet (flagged); notches at a bend in the outline render.
