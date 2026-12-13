@@ -27,6 +27,7 @@ from skimage import draw, filters, measure, morphology
 BRIDGE_MM = 1.2  # longest gap bridged (assumed; old-print breaks are 0.8 mm before blur)
 COS_AHEAD = np.cos(np.radians(35))  # a bridge continues the line within 35 degrees
 DASH_MM = 3.0  # loose ink shorter than this may be a dash, or a dashed corner (assumed)
+DASH_TURN_DEG = 20.0  # dashes of one line run the same way within this (assumed)
 MIN_SPECK_MM2 = 0.05  # ink blobs smaller than this are noise
 MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed)
 MIN_HOLE_MM = 2.0  # narrower paper regions are hatching gaps, not holes (assumed)
@@ -77,6 +78,42 @@ def _own_branch(skeleton, start, steps):
     return seen
 
 
+def _line_fragments(plans, pieces, is_long):
+    """Short pieces that belong to a line: {piece: bool}. A short piece qualifies when each
+    of its ends faces, straight ahead, a long piece, or another short piece running the same
+    way (within DASH_TURN_DEG, end to end); and every piece so chained qualifies too. A
+    broken outline's fragment, or a dashed stretch of outline, chains to long pieces; a
+    dashed box turns at its corners, so it doesn't."""
+    ends = {}
+    for end, _, ahead in plans:
+        ends.setdefault(int(pieces[tuple(end)]), []).append((np.asarray(end, float), ahead))
+    direction = {}
+    for piece, es in ends.items():
+        if len(es) == 2:
+            d = es[1][0] - es[0][0]
+            direction[piece] = d / max(np.hypot(*d), 1e-9)
+
+    def same_way(a, b):
+        return a in direction and b in direction and abs(direction[a] @ direction[b]) >= (
+            np.cos(np.radians(DASH_TURN_DEG))
+        )
+
+    ok = {p: len(es) == 2 for p, es in ends.items() if not is_long[p]}
+    changed = True
+    while changed:  # drop pieces with an end facing nothing usable, until none is left
+        changed = False
+        for p in [q for q, good in ok.items() if good]:
+            for _, ahead in ends[p]:
+                if ahead and is_long[ahead]:
+                    continue
+                if ahead and ok.get(ahead) and same_way(p, ahead):
+                    continue
+                ok[p] = False
+                changed = True
+                break
+    return ok
+
+
 def bridge_gaps(ink, dpi):
     """Join each skeleton endpoint to the nearest skeleton pixel within BRIDGE_MM that is not
     on its own branch, with a line 3 px wide. Returns (ink, [(end, target)]) in (row, col)."""
@@ -90,11 +127,12 @@ def bridge_gaps(ink, dpi):
     tree = spatial.cKDTree(pixels)
     reach = BRIDGE_MM * dpi / MM_PER_IN
     # Dashes (a dashed notch sign, a centre line) stay loose: joined, they'd close shapes
-    # the plan leaves open. A short piece is bridged from only when every one of its ends
-    # has a long piece straight ahead: a fragment of a broken outline, not a dash.
+    # the plan leaves open. A short piece is bridged from only when it is part of a line
+    # between long pieces (_line_fragments): a broken outline's fragment, or a dashed
+    # stretch of outline.
     pieces, _ = ndimage.label(skeleton, structure=np.ones((3, 3)))
     is_long = np.bincount(pieces.ravel()) >= DASH_MM * dpi / MM_PER_IN
-    plans = []  # (end, target, ahead target on a long piece?)
+    plans = []  # (end, target, piece straight ahead: its label, or 0)
     for end in ends:
         own = _own_branch(skeleton, end, int(2 * reach))
         near = [pixels[k] for k in tree.query_ball_point(end, reach) if tuple(pixels[k]) not in own]
@@ -104,7 +142,7 @@ def bridge_gaps(ink, dpi):
         # The line's direction at the end: from the branch pixels ~a stroke width back.
         back = [np.array(q) for q, n in own.items() if 3 <= n <= 6]
         target = min(near, key=lambda p: np.hypot(*(p - end)))
-        long_ahead = False
+        piece_ahead = 0
         if back:
             heading = end - np.mean(back, axis=0)
             heading /= max(np.hypot(*heading), 1e-9)
@@ -113,13 +151,9 @@ def bridge_gaps(ink, dpi):
             ]
             if ahead:
                 target = min(ahead, key=lambda p: np.hypot(*(p - end)))
-                long_ahead = bool(is_long[pieces[tuple(target)]])
-        plans.append((end, target, long_ahead))
-    fragment = {}  # short piece -> all its ends face a long piece
-    for end, _, long_ahead in plans:
-        piece = pieces[tuple(end)]
-        if not is_long[piece]:
-            fragment[piece] = fragment.get(piece, True) and long_ahead
+                piece_ahead = int(pieces[tuple(target)])
+        plans.append((end, target, piece_ahead))
+    fragment = _line_fragments(plans, pieces, is_long)
     for end, target, _ in plans:
         piece = pieces[tuple(end)]
         if target is None or not (is_long[piece] or fragment[piece]):

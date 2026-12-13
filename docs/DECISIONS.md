@@ -386,3 +386,19 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   0.023 / 0.015 mm, max 0.053 / 0.034 mm; fit max 0.39 / 0.37 mm before, 0.056 / 0.069
   mm after.
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Dashed stretches of outline
+
+- Question: the dash rule (short pieces stay loose unless each end faces a long piece)
+  left an outline open where a stretch of it is dashed: a hidden line, or (L-29 W4,
+  private repo) a blue rib edge under black dashes, whose blue-only image is dashed.
+  Decision: a short piece is bridged when each of its ends faces, straight ahead, a long
+  piece or another such short piece running the same way within 20 deg (DASH_TURN_DEG,
+  assumed), and every piece chained to it qualifies too. A dashed line between two pieces
+  of outline closes; a dashed box turns at its corners and stays loose; a dashed line
+  ending in nothing stays loose.
+- Synthetic: a 40 mm (1 9/16 in) square with one side dashed (2.0 / 0.8 mm and 1.5 / 0.6
+  mm) traces within 0.15 mm. Mutation: chaining without the same-way test fails 6 dashed
+  notch-mark tests.
+- Real: L-29 W4 now closes; raw trace 0.015 / 0.053 mm, fit max 0.079 mm against the PDF.
+- Status: Claude, owner review pending.
