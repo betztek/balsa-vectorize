@@ -170,6 +170,13 @@ def build_parser():
     exp.add_argument(
         "--draft", action="store_true", help="allow parts the owner hasn't approved (test file)"
     )
+    mp = sub.add_parser("make-part", help="one traced outline to a part file (part-model.md)")
+    mp.add_argument("trace", help="bv trace --fit output (JSON file)")
+    mp.add_argument("--plan", required=True, help="plan.yaml holding the region")
+    mp.add_argument("--region", required=True, help="region id: the part's id, label, qty")
+    mp.add_argument("--out", required=True, help="directory for <region id>.json")
+    mp.add_argument("--crop", help="bv crop output (JSON file) when the trace ran on a crop")
+    mp.add_argument("--outline", type=int, help="outline index (default: the largest)")
     imp = sub.add_parser(
         "import-dxf", help="read a third-party DXF into reference part files (part-model.md)"
     )
@@ -187,6 +194,29 @@ def build_parser():
         help="drop outermost rectangles that hold parts (parts-sheet edges)",
     )
     return parser
+
+
+def _make_part(args):
+    from pathlib import Path
+
+    import yaml
+
+    from balsa_vectorize.make_part import MakePartError, make_part
+
+    plan = yaml.safe_load(Path(args.plan).read_text())
+    trace = json.loads(Path(args.trace).read_text())
+    crop = json.loads(Path(args.crop).read_text()) if args.crop else None
+    try:
+        part = make_part(trace, plan, args.region, crop=crop, index=args.outline)
+    except MakePartError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{part['id']}.json"
+    path.write_text(json.dumps(part, indent=1) + "\n")
+    _emit({"file": str(path), "features": len(part["features"]), "flags": part["flags"]})
+    return 0
 
 
 def _fit_coupon(args):
@@ -363,7 +393,10 @@ def _trace(args):
                 o["outline"], o["notches"] = found["outline"], found["notches"]
                 o["flags"] = o["flags"] + found["flags"]
             o["flags"] = o["flags"] + hole_flags
-    _emit({"dpi": dpi, "outlines": outlines})
+    out = {"dpi": dpi, "outlines": outlines}
+    if args.fit:
+        out["transform"] = t.tolist()
+    _emit(out)
     return 0
 
 
@@ -515,6 +548,8 @@ def main(argv=None):
         return _synth_rib(args)
     if args.command == "import-dxf":
         return _import_dxf(args)
+    if args.command == "make-part":
+        return _make_part(args)
     if args.command == "export-dxf":
         return _export_dxf(args)
     if args.command == "fit-coupon":

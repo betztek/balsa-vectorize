@@ -61,7 +61,7 @@ swaps) depend on this.
 | `grain_deg` | grain direction relative to the part's x axis |
 | `outline` | closed path in mm, part-local coordinates: lines, arcs, cubic splines |
 | `features` | list of typed features, below |
-| `provenance` | `sheet` id, `transform` (sheet px → part mm, below), `crop_px` `[u0, v0, u1, v1]`, `tool`, `version` |
+| `provenance` | `sheet` id, `transform` (sheet px → part mm, below), `crop_px` `[u0, v0, u1, v1]` (the region's box), `tool`, `version`; traced parts also `fit_tol_mm` |
 | `status` | `traced` → `verified` → `approved` (only the owner sets `approved`); `generated` for synthetic ground truth; `reference` for a part imported from a third-party CAD file (below) |
 | `flags` | open questions, e.g. "outline hidden under hatching at TE" |
 
@@ -81,6 +81,10 @@ Feature types (start small, add when a real plan needs one):
 Part-local, mm. Ribs: origin at the leading edge, x along the chord toward the trailing
 edge, y up. Other parts state their origin in `flags` until they get a rule of their own
 (synthetic former F1: bottom centre, x right, y up).
+
+`bv make-part` (traced parts, 2026-12-13) puts the origin at the outline's bounding-box
+lower-left corner, axes as traced, and says so in `flags`. For a flat-bottom rib drawn with
+its leading edge on the left that is the rib rule; other ribs are not yet turned to it.
 
 ## Outline
 
