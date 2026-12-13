@@ -510,3 +510,78 @@ def trace_cells(image, dpi=300, border=False):
             if j in loops and measure.points_in_poly(loops[o["cell"]][:1], loops[j])[0]:
                 o["inside_of"] = int(j)
     return out
+
+
+FILL_FLAG = ("traced as a light region on a hatched background (--fill): the edge is where "
+             "paper meets hatch, not a drawn line's centre")
+
+
+def trace_fill(image, dpi=300, gap_mm=None):
+    """Parts printed as plain paper on a hatched or tinted background, with no outline line
+    (old plans' rib templates): the light regions not touching the image edge. The hatch is
+    closed into solid background by a morphological closing of the dark pixels (a disk as
+    wide as the hatch's gaps, measured in the image's edge band unless gap_mm is given), which rounds the part's outside corners by gap_mm / 2 at most; the edge is
+    then found sub-pixel at half the paper level (skimage find_contours on a 1 px blur).
+    Same output form as trace_sheet; stroke_px is 0."""
+    from skimage import measure, morphology
+
+    g = np.asarray(image, dtype=float) / 255.0
+    dark = g < 0.5
+    if gap_mm is None:
+        # The hatch's own gaps, measured where only background is: the image's edge band.
+        # Half a gap is the light pixels' distance to the nearest dark one.
+        dist = ndimage.distance_transform_edt(~dark)
+        band = np.zeros_like(dark)
+        k = max(3, round(1.5 * dpi / MM_PER_IN))
+        band[:k], band[-k:], band[:, :k], band[:, -k:] = True, True, True, True
+        light_band = dist[band & ~dark]
+        half = float(np.percentile(light_band, 95)) if light_band.size else 1.0
+        r = max(1, int(np.ceil(half)) + 1)
+    else:
+        r = max(1, round(gap_mm * dpi / MM_PER_IN / 2))
+    solid = ndimage.binary_closing(dark, structure=morphology.disk(r), border_value=1)
+    s = ndimage.gaussian_filter(np.where(solid, 0.0, g), 1.0)
+    paper = float(np.percentile(s, 99))
+    background = 0.0
+    level = (paper + background) / 2
+    light = s > level
+    labels, n = ndimage.label(light)
+    edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])))
+    px_per_mm = dpi / MM_PER_IN
+    out = []
+    for i in range(1, n + 1):
+        if i in edge:
+            continue
+        region = labels == i
+        if region.sum() < MIN_PART_MM2 * px_per_mm**2:
+            continue
+        rows, cols = np.nonzero(region)
+        r0, r1 = max(rows.min() - 3, 0), min(rows.max() + 4, s.shape[0])
+        c0, c1 = max(cols.min() - 3, 0), min(cols.max() + 4, s.shape[1])
+        win = np.where(ndimage.binary_dilation(region[r0:r1, c0:c1], iterations=2),
+                       s[r0:r1, c0:c1], min(background, level - 0.01))
+        contours = measure.find_contours(np.pad(win, 1, constant_values=background), level)
+        # find_contours gives (row, col) at pixel centres; sheet px have centres at +0.5.
+        loops = [np.column_stack([c[:, 1] - 1 + c0 + 0.5, c[:, 0] - 1 + r0 + 0.5])
+                 for c in contours if len(c) > 8 and np.allclose(c[0], c[-1])]
+        if not loops:
+            continue
+
+        def area(p):
+            x, y = p[:, 0], p[:, 1]
+            return 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+
+        loops.sort(key=area, reverse=True)
+        outer, inner = loops[0], loops[1:]
+        holes = [h[:-1].tolist() for h in inner if area(h) >= 0.5 * px_per_mm**2]
+        out.append(
+            {
+                "outline_px": outer[:-1].tolist(),
+                "stroke_px": 0.0,
+                "rounding_px": float(r),
+                "bridges_px": [],
+                "holes_px": holes,
+                "flags": [FILL_FLAG],
+            }
+        )
+    return out

@@ -99,6 +99,11 @@ def build_parser():
         help="trace every paper cell on its own (parts sharing lines); all cells returned",
     )
     tr.add_argument(
+        "--fill",
+        action="store_true",
+        help="parts are plain paper on a hatched background, with no outline line",
+    )
+    tr.add_argument(
         "--border",
         action="store_true",
         help="with cells: the image edge closes parts (printwood); flagged",
@@ -185,6 +190,10 @@ def build_parser():
                     help="path ends closer than this join, page mm (default 0.05)")
     tv.add_argument("--faces", action="store_true",
                     help="split the drawing into faces where lines cross (lines across parts)")
+    tv.add_argument("--merge", action="store_true",
+                    help="with --faces: join strips to the largest face and slot arms to its holes")
+    tv.add_argument("--notch-max-mm", type=float, default=0.0,
+                    help="with --merge: boxes on the outline up to this size (part mm) are cut")
     mp = sub.add_parser("make-part", help="one traced outline to a part file (part-model.md)")
     mp.add_argument("trace", help="bv trace --fit output (JSON file)")
     mp.add_argument("--plan", required=True, help="plan.yaml holding the region")
@@ -227,7 +236,8 @@ def _trace_vector(args):
     try:
         _emit(trace_vector(args.pdf, args.page, box, scale=args.scale, plan=plan, tol=args.tol,
                            ink=args.ink, inner=args.inner, join_mm=args.join_mm,
-                           faces=args.faces))
+                           faces=args.faces, merge=args.merge,
+                           notch_max_mm=args.notch_max_mm))
     except VectorTraceError as e:
         _emit({"error": {"code": e.code, "message": e.message}})
         return 1
@@ -383,7 +393,7 @@ def _trace(args):
     import numpy as np
     from PIL import Image
 
-    from balsa_vectorize.trace import ink_image, trace_cells, trace_sheet
+    from balsa_vectorize.trace import ink_image, trace_cells, trace_fill, trace_sheet
 
     image = Image.open(args.image)
     dpi = args.dpi or image.info.get("dpi", (None,))[0]
@@ -392,7 +402,9 @@ def _trace(args):
         return 2
     dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
     grey = ink_image(np.asarray(image.convert("RGB")), args.ink, args.thicken)
-    if args.cells or args.border:
+    if args.fill:
+        outlines = trace_fill(grey, dpi=dpi)
+    elif args.cells or args.border:
         outlines = trace_cells(grey, dpi=dpi, border=args.border)
     else:
         outlines = trace_sheet(grey, dpi=dpi)
@@ -417,20 +429,28 @@ def _trace(args):
             untrusted = [q for b in o.get("bridges_px", []) for q in to_mm(b)]
             pts = to_mm(o["outline_px"])
             tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
+            if args.tol == "auto" and o.get("rounding_px"):
+                # --fill rounds outside corners by rounding_px; don't fit those curves.
+                scale = abs(np.linalg.det(t[:, :2])) ** 0.5
+                tol = max(tol, 0.6 * o["rounding_px"] * scale)
             o["fit_tol_mm"] = tol
             stroke = o["stroke_px"] * abs(np.linalg.det(t[:, :2])) ** 0.5
             o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted, stroke_mm=stroke)
             o["flags"] = o["flags"] + gap_flags(pts, [to_mm(b) for b in o.get("bridges_px", [])])
-            fitted = [fit_hole(to_mm(h)) for h in o.get("holes_px", [])]
-            o["holes"] = [h for h in fitted if h["type"] == "hole"]
-            hole_flags = [h["message"] for h in fitted if h["type"] == "flag"]
+            o["holes"] = []
+            for h in o.get("holes_px", []):
+                h_mm = to_mm(h)
+                circle = fit_hole(h_mm)
+                if circle["type"] != "hole":  # not a circle: keep its traced shape
+                    circle = {"type": "hole", "outline": fit_outline(h_mm, tol=tol),
+                              "purpose": None}
+                o["holes"].append(circle)
             if plan is not None:
                 from balsa_vectorize.notch import detect_notches
 
                 found = detect_notches(o["outline"], plan, signs=args.notch_signs)
                 o["outline"], o["notches"] = found["outline"], found["notches"]
                 o["flags"] = o["flags"] + found["flags"]
-            o["flags"] = o["flags"] + hole_flags
     out = {"dpi": dpi, "outlines": outlines}
     if args.fit:
         out["transform"] = t.tolist()

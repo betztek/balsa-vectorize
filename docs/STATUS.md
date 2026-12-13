@@ -18,7 +18,7 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    waits for that scale question (private note).
 2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
    boxes' meaning is settled: notches to cut, or spar positions only.
-3. Lines across a part: `bv trace-vector --faces` (2026-12-13) closes Topsy's ribs. Still
+3. Lines across a part: `--faces --merge` (2026-12-13) makes Topsy's ribs. Still
    open: a line inside a part that meets the outline only in places (RF4 W1/W2 sheeting:
    the designer cuts inside it). Needs "trace the inner line" or an inward offset rule.
 4. Printwood scans whose lines stop short of the image edge: extend line ends to a
@@ -78,6 +78,12 @@ fits (owner, 2026-12-11). Order:
       0.04 mm mean of the designer's laser file.
 - [x] Vector parts with lines across them (2026-12-13): `--faces` (Shapely noding and
       polygonize). Inner lines that only partly meet the outline still open (RF4 W1, W2).
+- [x] Faces into one part (2026-12-13): `--merge` joins strips to the largest face and slot
+      arms to its holes; `--notch-max-mm` cuts small boxes on the outline as notches. Topsy
+      ribs W2–W5 and tailplane rib.
+- [x] Paper parts on a hatched background (2026-12-13): `bv trace --fill` (morphological
+      closing, gap from the hatch itself). Topsy's original scan: chords within 0.5 mm of
+      the redraw. Raster `--fit` now keeps non-circular holes as shaped holes.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig. DXF export done (2026-12-13,
       `bv export-dxf`); waits on a rib part file and the owner's test import and cut.
@@ -120,8 +126,15 @@ After the Phase 1 gate (physical):
   tracer can't see the prong tips (traced 2 mm short). Fixing it means tracing the ink's
   skeleton instead, a different tracer. Not worth it while such parts are rare and the
   plan ships a parts DXF; flag such parts instead.
+- 2026-12-13 `--fill` loses paper narrower than about twice its closing radius (about
+  1.3 mm on Topsy's 200 dpi scan) between a slot and the edge: the slot reads as a notch
+  or merges with the outside. A hatch-direction-aware closing would gain at most a factor
+  of 1.4. Not worth it while scans like this come with a redraw; check such slots by eye.
 
 ## Done (recent)
+
+- 2026-12-13 `trace-vector --merge`, `--notch-max-mm`; `bv trace --fill`; raster shaped
+  holes; compare no longer crashes on an unmatched traced notch.
 
 - 2026-12-13 `bv trace-vector`: parts from vector PDFs; notch walls into neighbouring arcs.
 
