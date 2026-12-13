@@ -83,3 +83,22 @@ def test_detected_notches_never_sit_on_the_outline_seam():
     assert notch["edge"] not in (0, last)
     part = {"outline": found["outline"], "features": found["notches"]}
     outline_polyline(part, plan)  # renders at fit 0.2 without running off its edge
+
+
+def test_a_wall_can_cut_into_a_neighbouring_arc():
+    # The edge before the mouth is an arc (radius 100 mm, centre above, sagging 2 mm).
+    from balsa_vectorize.geometry import arc_center
+
+    segs = [{"type": "arc", "to": [40.0, 0.0], "radius": 100.0, "ccw": True, "large": False}]
+    segs += SEGMENTS[1:]
+    length, m, t, n = frame()
+    width, depth = length + 0.2, 2.0
+    pts = flatten(START, cut_notches(START, segs, [(1, length / 2, depth, width)]))
+    fa = (m[0] - t[0] * width / 2 + n[0] * depth, m[1] - t[1] * width / 2 + n[1] * depth)
+    i = next(k for k, p in enumerate(pts) if math.dist(p, fa) < 1e-9)
+    ma = pts[i - 1]
+    c = arc_center((0.0, 0.0), (40.0, 0.0), 100.0, True, False)
+    assert math.dist(ma, c) == pytest.approx(100.0, abs=1e-9)
+    assert ma[0] < 40.0
+    d = (fa[0] - ma[0], fa[1] - ma[1])
+    assert abs(d[0] * t[0] + d[1] * t[1]) < 1e-9
