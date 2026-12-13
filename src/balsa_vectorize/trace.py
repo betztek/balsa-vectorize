@@ -514,21 +514,31 @@ def trace_cells(image, dpi=300, border=False):
 
 FILL_FLAG = ("traced as a light region on a hatched background (--fill): the edge is where "
              "paper meets hatch, not a drawn line's centre")
-FILL_GAP_MM = 0.6  # widest gap between background hatch lines (assumed; Topsy: about 0.4)
 
 
-def trace_fill(image, dpi=300, gap_mm=FILL_GAP_MM):
+def trace_fill(image, dpi=300, gap_mm=None):
     """Parts printed as plain paper on a hatched or tinted background, with no outline line
     (old plans' rib templates): the light regions not touching the image edge. The hatch is
-    closed into solid background by a morphological closing of the dark pixels (disk of
-    gap_mm), which rounds the part's outside corners by gap_mm / 2 at most; the edge is
+    closed into solid background by a morphological closing of the dark pixels (a disk as
+    wide as the hatch's gaps, measured in the image's edge band unless gap_mm is given), which rounds the part's outside corners by gap_mm / 2 at most; the edge is
     then found sub-pixel at half the paper level (skimage find_contours on a 1 px blur).
     Same output form as trace_sheet; stroke_px is 0."""
     from skimage import measure, morphology
 
     g = np.asarray(image, dtype=float) / 255.0
     dark = g < 0.5
-    r = max(1, round(gap_mm * dpi / MM_PER_IN / 2))
+    if gap_mm is None:
+        # The hatch's own gaps, measured where only background is: the image's edge band.
+        # Half a gap is the light pixels' distance to the nearest dark one.
+        dist = ndimage.distance_transform_edt(~dark)
+        band = np.zeros_like(dark)
+        k = max(3, round(1.5 * dpi / MM_PER_IN))
+        band[:k], band[-k:], band[:, :k], band[:, -k:] = True, True, True, True
+        light_band = dist[band & ~dark]
+        half = float(np.percentile(light_band, 95)) if light_band.size else 1.0
+        r = max(1, int(np.ceil(half)) + 1)
+    else:
+        r = max(1, round(gap_mm * dpi / MM_PER_IN / 2))
     solid = ndimage.binary_closing(dark, structure=morphology.disk(r), border_value=1)
     s = ndimage.gaussian_filter(np.where(solid, 0.0, g), 1.0)
     paper = float(np.percentile(s, 99))

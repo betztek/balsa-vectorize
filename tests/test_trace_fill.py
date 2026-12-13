@@ -70,3 +70,22 @@ def test_fill_traces_the_paper_part_on_a_hatched_background(sheet):
                              str(sheet / "traced.json")).stdout)
     assert cmp["contour"]["mean_mm"] <= 0.1
     assert len(cmp["notches"]["pairs"]) == 2
+
+
+def test_fill_square_hole_becomes_a_shaped_hole(sheet):
+    """A square spar hole is not a circle: --fit gives it as a shaped hole (part-model.md,
+    hole `outline`) rather than only a flag, so the part keeps it."""
+    from balsa_vectorize.part import hole_polylines
+
+    mm = 1 / K
+    t = [[mm, 0.0, -ORIGIN[0]], [0.0, -mm, ORIGIN[1]]]
+    result = run_cli("trace", str(sheet / "sheet.png"), "--fill", "--fit",
+                     "--transform", json.dumps(t))
+    assert result.returncode == 0, result.stderr
+    (o,) = json.loads(result.stdout)["outlines"]
+    (hole,) = o["holes"]
+    assert "outline" in hole
+    (poly,) = hole_polylines({"features": [hole]})
+    p = np.asarray(poly)
+    assert p.min(axis=0) == pytest.approx([60.0, 7.0], abs=0.15)
+    assert p.max(axis=0) == pytest.approx([63.0, 10.0], abs=0.15)

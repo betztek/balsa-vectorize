@@ -437,16 +437,20 @@ def _trace(args):
             stroke = o["stroke_px"] * abs(np.linalg.det(t[:, :2])) ** 0.5
             o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted, stroke_mm=stroke)
             o["flags"] = o["flags"] + gap_flags(pts, [to_mm(b) for b in o.get("bridges_px", [])])
-            fitted = [fit_hole(to_mm(h)) for h in o.get("holes_px", [])]
-            o["holes"] = [h for h in fitted if h["type"] == "hole"]
-            hole_flags = [h["message"] for h in fitted if h["type"] == "flag"]
+            o["holes"] = []
+            for h in o.get("holes_px", []):
+                h_mm = to_mm(h)
+                circle = fit_hole(h_mm)
+                if circle["type"] != "hole":  # not a circle: keep its traced shape
+                    circle = {"type": "hole", "outline": fit_outline(h_mm, tol=tol),
+                              "purpose": None}
+                o["holes"].append(circle)
             if plan is not None:
                 from balsa_vectorize.notch import detect_notches
 
                 found = detect_notches(o["outline"], plan, signs=args.notch_signs)
                 o["outline"], o["notches"] = found["outline"], found["notches"]
                 o["flags"] = o["flags"] + found["flags"]
-            o["flags"] = o["flags"] + hole_flags
     out = {"dpi": dpi, "outlines": outlines}
     if args.fit:
         out["transform"] = t.tolist()
