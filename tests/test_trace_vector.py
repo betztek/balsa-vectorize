@@ -146,6 +146,11 @@ def test_trace_vector_keeps_only_paths_of_one_colour(tmp_path):
     assert blue["ignored_paths"] >= 2
 
 
+def test_join_mm_is_passed_through(plan_dir):
+    out = json.loads(trace(plan_dir, "--join-mm", "0.08").stdout)
+    assert len(out["outlines"]) == 1
+
+
 def test_inner_loops_can_be_reported_instead_of_cut(plan_dir):
     out = json.loads(trace(plan_dir, "--inner", "flag").stdout)
     (o,) = out["outlines"]
