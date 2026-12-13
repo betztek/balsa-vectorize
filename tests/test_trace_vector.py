@@ -121,3 +121,33 @@ def test_r1_outline_is_flat_bottomed_at_its_bbox():
     pts = flatten(rib_r1()["outline"]["start"], rib_r1()["outline"]["segments"])
     assert min(p[0] for p in pts) == pytest.approx(0.0, abs=1e-9)
     assert min(p[1] for p in pts) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_trace_vector_keeps_only_paths_of_one_colour(tmp_path):
+    # A blue rib drawn over a black wing outline that crosses it (L-29 style).
+    doc = pymupdf.open()
+    page = doc.new_page(width=300 * PT, height=200 * PT)
+    shape = page.new_shape()
+    pts = [page_pt(p) for p in outline_polyline(rib_r1(), PLAN)]
+    shape.draw_polyline(pts + [pts[0]])
+    shape.finish(color=(0, 0, 1), width=0.1)
+    shape.draw_rect(pymupdf.Rect(40 * PT, 76 * PT, 90 * PT, 90 * PT))  # black, crosses the rib
+    shape.draw_line(pymupdf.Point(20 * PT, 75 * PT), pymupdf.Point(120 * PT, 75 * PT))
+    shape.finish(color=(0, 0, 0), width=0.25)
+    shape.commit()
+    doc.save(tmp_path / "p.pdf")
+    box = f"{ORIGIN[0] - 3},{ORIGIN[1] - 12},{ORIGIN[0] + 78},{ORIGIN[1] + 3}"
+    args = ["trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale", str(SCALE)]
+    blue = json.loads(run_cli(*args, "--ink", "blue").stdout)
+    (o,) = blue["outlines"]
+    (_, y0, _, y1) = (min(p[0] for p in o["outline_px"]), min(p[1] for p in o["outline_px"]),
+                      max(p[0] for p in o["outline_px"]), max(p[1] for p in o["outline_px"]))
+    assert (y1 - y0) * SCALE == pytest.approx(18.0, abs=0.05)  # R1's height
+    assert blue["ignored_paths"] >= 2
+
+
+def test_inner_loops_can_be_reported_instead_of_cut(plan_dir):
+    out = json.loads(trace(plan_dir, "--inner", "flag").stdout)
+    (o,) = out["outlines"]
+    assert o["holes"] == []
+    assert any("inner loop" in f and "not cut" in f for f in o["flags"])

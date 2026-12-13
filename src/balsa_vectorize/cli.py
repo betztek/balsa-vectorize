@@ -177,6 +177,10 @@ def build_parser():
     tv.add_argument("--scale", type=float, default=1.0, help="part mm per page mm (calibration)")
     tv.add_argument("--plan", help="plan.yaml: find notches and match materials")
     tv.add_argument("--tol", type=float, default=0.02, help="fit tolerance, mm (default 0.02)")
+    tv.add_argument("--ink", choices=["grey", "blue", "red", "green"], default="grey",
+                    help="keep only paths stroked in this colour (default grey: all)")
+    tv.add_argument("--inner", choices=["holes", "flag"], default="holes",
+                    help="loops inside a part: holes (default) or only flagged")
     mp = sub.add_parser("make-part", help="one traced outline to a part file (part-model.md)")
     mp.add_argument("trace", help="bv trace --fit output (JSON file)")
     mp.add_argument("--plan", required=True, help="plan.yaml holding the region")
@@ -217,7 +221,8 @@ def _trace_vector(args):
         return 2
     plan = yaml.safe_load(Path(args.plan).read_text()) if args.plan else None
     try:
-        _emit(trace_vector(args.pdf, args.page, box, scale=args.scale, plan=plan, tol=args.tol))
+        _emit(trace_vector(args.pdf, args.page, box, scale=args.scale, plan=plan, tol=args.tol,
+                           ink=args.ink, inner=args.inner))
     except VectorTraceError as e:
         _emit({"error": {"code": e.code, "message": e.message}})
         return 1
