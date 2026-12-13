@@ -170,6 +170,13 @@ def build_parser():
     exp.add_argument(
         "--draft", action="store_true", help="allow parts the owner hasn't approved (test file)"
     )
+    tv = sub.add_parser("trace-vector", help="parts drawn as vector paths in a page-mm box")
+    tv.add_argument("pdf", help="PDF file")
+    tv.add_argument("--page", type=int, default=1, help="page number, from 1")
+    tv.add_argument("--box", required=True, help="x0,y0,x1,y1 in page mm")
+    tv.add_argument("--scale", type=float, default=1.0, help="part mm per page mm (calibration)")
+    tv.add_argument("--plan", help="plan.yaml: find notches and match materials")
+    tv.add_argument("--tol", type=float, default=0.02, help="fit tolerance, mm (default 0.02)")
     mp = sub.add_parser("make-part", help="one traced outline to a part file (part-model.md)")
     mp.add_argument("trace", help="bv trace --fit output (JSON file)")
     mp.add_argument("--plan", required=True, help="plan.yaml holding the region")
@@ -194,6 +201,27 @@ def build_parser():
         help="drop outermost rectangles that hold parts (parts-sheet edges)",
     )
     return parser
+
+
+def _trace_vector(args):
+    from pathlib import Path
+
+    import yaml
+
+    from balsa_vectorize.vector_trace import VectorTraceError, trace_vector
+
+    try:
+        box = _floats(args.box, 4, "box")
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    plan = yaml.safe_load(Path(args.plan).read_text()) if args.plan else None
+    try:
+        _emit(trace_vector(args.pdf, args.page, box, scale=args.scale, plan=plan, tol=args.tol))
+    except VectorTraceError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
 
 
 def _make_part(args):
@@ -548,6 +576,8 @@ def main(argv=None):
         return _synth_rib(args)
     if args.command == "import-dxf":
         return _import_dxf(args)
+    if args.command == "trace-vector":
+        return _trace_vector(args)
     if args.command == "make-part":
         return _make_part(args)
     if args.command == "export-dxf":
