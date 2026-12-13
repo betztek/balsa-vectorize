@@ -364,3 +364,25 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Cost: small parts with many breaks get several flags (F2 seed 1: 5); the sample sheet's
   larger parts get 0–2 per sheet.
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Round noses are not corners
+
+- Question: a vector-drawn rib (L-29 W1, private repo) has a leading-edge nose of about
+  0.5 mm (0.02 in) radius. The fitter read it as a corner and put the corner where the
+  lines either side meet: 0.37 mm (0.015 in) off the drawn path. Decision: with the stroke
+  width known, a corner whose trace misses that meeting point by more than a sharp
+  corner's rounding, (w/2)(1/sin(t/2) - 1) for interior angle t, plus twice the fit
+  tolerance, is a drawn curve and is fitted as one. `bv trace --fit` passes the traced
+  stroke width; library calls without it behave as before.
+- Formula: a sharp corner drawn with stroke w traces as an arc of radius w/2 round the
+  paper wedge's tip (the centreline is w/2 outside the paper). Slack of 2x the tolerance
+  (assumed): at 1x (TOL_MM only) old-print corners and notches were dropped (F1 seed 3:
+  0 of 2 notches, 0.80 mm max); at 2x every synthetic result matches the run without
+  the check.
+- Synthetic: 40 deg wedge with a 0.5 mm fillet stays round (0.06 mm); the same wedge
+  traced sharp with a 0.13 mm stroke keeps its corner at the vertex.
+- Real (L-29 W1 rasterized from its vector PDF at 300 and 600 dpi, blue ink only,
+  hairlines thickened to 3 px; checked against the PDF's own paths): raw trace mean
+  0.023 / 0.015 mm, max 0.053 / 0.034 mm; fit max 0.39 / 0.37 mm before, 0.056 / 0.069
+  mm after.
+- Status: Claude, owner review pending.

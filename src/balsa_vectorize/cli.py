@@ -165,7 +165,8 @@ def _trace(args):
             pts = to_mm(o["outline_px"])
             tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
             o["fit_tol_mm"] = tol
-            o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted)
+            stroke = o["stroke_px"] * abs(np.linalg.det(t[:, :2])) ** 0.5
+            o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted, stroke_mm=stroke)
             o["flags"] = o["flags"] + gap_flags(pts, [to_mm(b) for b in o.get("bridges_px", [])])
             fitted = [fit_hole(to_mm(h)) for h in o.get("holes_px", [])]
             o["holes"] = [h for h in fitted if h["type"] == "hole"]

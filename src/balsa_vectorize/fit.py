@@ -41,6 +41,7 @@ AUTO_SPAN_MM = 8.0  # straight spans at least this long measure the drawing's wo
 AUTO_STRAIGHT_MM = 0.3  # a span straying further from its line is not a straight edge
 AUTO_K = 3.0  # tolerance = AUTO_K x the wobble's RMS
 AUTO_MAX_MM = 0.2
+ROUND_K = 2.0  # a corner's trace may miss its sharp rounding by this many fit tolerances
 
 
 def _resample(poly, step):
@@ -114,11 +115,21 @@ def _lead(p, trust, i, direction, ex, want, limit):
     return p[got] if len(got) >= 3 else None
 
 
-def _place_corners(p, step, idx, trust):
+def _sharp_gap(stroke, turn):
+    """How far a traced sharp corner's centreline misses the true vertex: (w/2)(1/sin(t/2)
+    - 1), t the interior angle (pi - turn). The centreline rounds on an arc of radius w/2
+    about the tip of the paper wedge."""
+    return stroke / 2 * (1 / max(math.sin((math.pi - turn) / 2), 1e-6) - 1)
+
+
+def _place_corners(p, step, idx, trust, stroke=None, slack=TOL_MM):
     """Corner points, dropping kinks. Returns [(index, point)].
 
     Leads stop at trusted neighbouring corners only, so kinks inside a bridged break don't
     box each other in. A corner without trusted leads is kept only if it is trusted itself.
+    With the stroke width known (mm), a corner whose trace misses the lines' meeting point
+    by more than a sharp corner's rounding (_sharp_gap, + ROUND_K x the fit tolerance) is a
+    drawn curve, such as a rib's nose, and stays one.
     """
     n = len(p)
     ex, lead = round(EXCLUDE_MM / step), round(LEAD_MM / step)
@@ -140,6 +151,13 @@ def _place_corners(p, step, idx, trust):
         if angle < CORNER_DEG / 2:
             continue  # nearly straight through: a kink, not a corner
         x = _intersect(c1, d1, c2, d2)
+        if stroke is not None and x is not None:
+            near = p[[(i + m) % n for m in range(-lead, lead + 1)]]
+            gap = float(np.min(np.hypot(*(near - x).T)))
+            turn = math.atan2(_cross(before[0] - before[-1], after[-1] - after[0]),
+                              float((before[0] - before[-1]) @ (after[-1] - after[0])))
+            if gap > _sharp_gap(stroke, abs(turn)) + ROUND_K * slack:
+                continue  # round: a curve, not a corner
         placed.append((i, x if x is not None and np.hypot(*(x - p[i])) < 1.0 else p[i]))
     merged = []
     for i, x in placed:
@@ -444,14 +462,15 @@ def gap_flags(poly, bridges):
     return flags
 
 
-def fit_outline(poly, tol=TOL_MM, untrusted=()):
+def fit_outline(poly, tol=TOL_MM, untrusted=(), stroke_mm=None):
     """Closed polyline in part mm -> {"start": [x, y], "segments": [...]}, counterclockwise.
     `tol`: how far a fitted segment may stray from the polyline, mm. `untrusted`: points
     (mm) the tracer drew itself, such as bridged breaks; outline within UNTRUSTED_MM of
-    them is not used to fit or to place corners."""
+    them is not used to fit or to place corners. `stroke_mm`: the drawn line width; with
+    it, round noses stay curves (_place_corners)."""
     p, step, trust = _prepare(poly, untrusted)
     n = len(p)
-    corners = _place_corners(p, step, _corner_candidates(p, step), trust)
+    corners = _place_corners(p, step, _corner_candidates(p, step), trust, stroke_mm, tol)
     if not corners:
         corners = [(0, p[0]), (n // 2, p[n // 2])]  # smooth closed curve: two spans
         ex = 0
