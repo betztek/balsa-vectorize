@@ -218,3 +218,26 @@ def test_merge_joins_strips_to_the_part_and_arms_to_its_hole(tmp_path):
     area = 0.5 * abs(sum(hp[i][0] * hp[i - 1][1] - hp[i - 1][0] * hp[i][1]
                          for i in range(len(hp))))
     assert area == pytest.approx(30 * 3 + 2 * 3 * 3, abs=1.0)  # box + two arms, part mm²
+
+
+def test_merge_cuts_small_boxes_on_the_outline_as_notches(tmp_path):
+    # Topsy tailplane rib: spar notches drawn as small boxes standing inside the edge.
+    doc = pymupdf.open()
+    page = doc.new_page(width=300 * PT, height=200 * PT)
+    shape = page.new_shape()
+    r1 = rib_r1()["outline"]
+    pts = [page_pt(p) for p in flatten(r1["start"], r1["segments"])]
+    shape.draw_polyline(pts + [pts[0]])
+    q = [page_pt(p) for p in ((100.0, 0.0), (103.175, 0.0), (103.175, 1.5875), (100.0, 1.5875))]
+    shape.draw_polyline(q + [q[0]])
+    shape.finish(color=(0, 0, 0), width=0.1)
+    shape.commit()
+    doc.save(tmp_path / "p.pdf")
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(yaml.safe_dump(PLAN))
+    box = f"{ORIGIN[0] - 3},{ORIGIN[1] - 12},{ORIGIN[0] + 78},{ORIGIN[1] + 3}"
+    args = ["trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale", str(SCALE),
+            "--faces", "--merge", "--plan", str(plan)]
+    solid = json.loads(run_cli(*args).stdout)["outlines"][0]
+    cut = json.loads(run_cli(*args, "--notch-max-mm", "3.5").stdout)["outlines"][0]
+    assert len(cut["notches"]) == len(solid["notches"]) + 1

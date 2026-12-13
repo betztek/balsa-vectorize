@@ -187,6 +187,8 @@ def build_parser():
                     help="split the drawing into faces where lines cross (lines across parts)")
     tv.add_argument("--merge", action="store_true",
                     help="with --faces: join strips to the largest face and slot arms to its holes")
+    tv.add_argument("--notch-max-mm", type=float, default=0.0,
+                    help="with --merge: boxes on the outline up to this size (part mm) are cut")
     mp = sub.add_parser("make-part", help="one traced outline to a part file (part-model.md)")
     mp.add_argument("trace", help="bv trace --fit output (JSON file)")
     mp.add_argument("--plan", required=True, help="plan.yaml holding the region")
@@ -229,7 +231,8 @@ def _trace_vector(args):
     try:
         _emit(trace_vector(args.pdf, args.page, box, scale=args.scale, plan=plan, tol=args.tol,
                            ink=args.ink, inner=args.inner, join_mm=args.join_mm,
-                           faces=args.faces, merge=args.merge))
+                           faces=args.faces, merge=args.merge,
+                           notch_max_mm=args.notch_max_mm))
     except VectorTraceError as e:
         _emit({"error": {"code": e.code, "message": e.message}})
         return 1
