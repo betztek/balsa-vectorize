@@ -156,3 +156,31 @@ def test_inner_loops_can_be_reported_instead_of_cut(plan_dir):
     (o,) = out["outlines"]
     assert o["holes"] == []
     assert any("inner loop" in f and "not cut" in f for f in o["flags"])
+
+
+def test_faces_split_a_part_crossed_by_a_line(tmp_path):
+    # Topsy / RF4 style: a solid line across the rib (TE stock at x 140), the top edge
+    # drawn twice, and a spar square inside. Chaining can't close this; faces can.
+    doc = pymupdf.open()
+    page = doc.new_page(width=300 * PT, height=200 * PT)
+    shape = page.new_shape()
+    pts = [page_pt(p) for p in flatten(rib_r1()["outline"]["start"],
+                                       rib_r1()["outline"]["segments"])]
+    shape.draw_polyline(pts + [pts[0]])
+    shape.draw_polyline(pts[len(pts) // 4: len(pts) // 2])  # a duplicate stretch
+    shape.draw_line(page_pt((140.0, -1.0)), page_pt((140.0, 6.0)))  # overshoots the bottom
+    sq = [page_pt(p) for p in ((60.0, 8.0), (63.0, 8.0), (63.0, 11.0), (60.0, 11.0))]
+    shape.draw_polyline(sq + [sq[0]])
+    shape.finish(color=(0, 0, 0), width=0.1)
+    shape.commit()
+    doc.save(tmp_path / "p.pdf")
+    box = f"{ORIGIN[0] - 3},{ORIGIN[1] - 12},{ORIGIN[0] + 78},{ORIGIN[1] + 3}"
+    args = ["trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale", str(SCALE)]
+    out = json.loads(run_cli(*args, "--faces").stdout)
+    body, te = out["outlines"]  # largest first
+    width = lambda o: (max(p[0] for p in o["outline_px"]) - min(p[0] for p in o["outline_px"]))
+    assert width(body) * SCALE == pytest.approx(140.0, abs=0.05)
+    assert width(te) * SCALE == pytest.approx(10.0, abs=0.05)
+    (hole,) = body["holes"]
+    assert "outline" in hole  # a square, not a circle
+    assert out["faces"] == 2

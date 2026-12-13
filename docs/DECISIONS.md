@@ -594,3 +594,19 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Extends the "notch at a bend" rule: a wall past its edge's end may cut into a
   neighbouring arc as well as a line, within one notch width of the joint. RF4 rib W8 has
   a notch where an arc meets a line, 0.03 mm past the line's start.
+
+## 2026-12-13 Lines across a part: faces, and a new dependency (Shapely)
+
+- Question: Topsy's ribs carry a solid TE-stock line and spar-slot boxes, with T-junctions
+  and duplicate strokes; RF4 W1/W2 a sheeting line. Chaining path ends can't close them.
+- Options: (A) write noding and face-finding ourselves; (B) Shapely (GEOS): node the
+  network (`unary_union`), `polygonize` it into faces.
+- Decision: B, behind `bv trace-vector --faces`. Points are snapped to a 0.01 mm grid
+  first so near-miss joints node. A face that is another face's hole is its hole, not a
+  part. Which faces make the part stays Claude's call per plan (make-part takes the
+  largest by default, or `--outline N`).
+- Dependency: shapely >= 2.0, BSD-3-Clause (package metadata `License-Expression`). The
+  better tool for planar geometry by a wide margin; license permissive.
+- Also fixed: a hole drawn as a few straight lines (a square) was fitted as a circle,
+  because a circle passes exactly through four corners. Holes are now densified first.
+- Status: Claude, owner review pending.
