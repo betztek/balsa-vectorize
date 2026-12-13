@@ -12,8 +12,7 @@ outline segments and notches added 2026-12-12). Synthetic generator renders one 
 ## Next session
 
 1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
-2. PDF intake: report per page whether it holds vector paths or an embedded scan (with its
-   native dpi); extract the scan at native resolution without re-rendering.
+2. Help the trace tool onto real plans: crop parts from the calibrated Caudron and L-29 sheets.
 
 ## Next
 
@@ -26,13 +25,25 @@ fits (owner, 2026-12-11). Order:
       tone). Output: image + ground-truth part files. This is the public test suite.
 - [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
       and ground truth) and a notch-width check.
-- [ ] PDF intake: page inventory (vector vs embedded scan, dpi); native-resolution scan
-      extraction; vector path extraction for the fast path. Pick the best library; a
-      permissive license only breaks ties (CLAUDE.md → Dependencies). Candidates:
-      PyMuPDF (AGPL, assumed), pdfminer.six (MIT, assumed), pikepdf (MPL-2.0, assumed),
-      poppler's pdfimages as a command (GPL, assumed; present on cloud VMs).
-- [ ] Calibration tool: fit per-axis scale from reference dimensions.
-- [ ] Crop tool: region of a sheet at a stated mm-per-px, with the transform recorded.
+- [x] PDF intake (2026-12-12): `bv pdf-inventory` (scan/vector/mixed/empty per page, native
+      dpi per image axis), `bv pdf-extract` (native resolution, px → page mm transform),
+      `bv pdf-paths` (vector paths in page mm with colour). PyMuPDF (docs/DECISIONS.md).
+      Run on both balsa-plans PDFs: Caudron 200 dpi scan, L-29 vector.
+- [x] Calibration fit (2026-12-12): `bv calibrate` fits per-axis mm per px from reference
+      endpoints, removes a stated skew, reports residuals; one-axis references fall back to
+      one scale, flagged.
+- [x] Measuring tool (2026-12-12): `bv measure-line` fits one drawn straight line in a box
+      (endpoints, angle, skew from the nearest axis, thickness), ignoring specks. Gives
+      calibration references and sheet skew from tool output.
+- [x] `bv measure-circle` (2026-12-12): rim centre, semi-axes per axis and line thickness of a
+      drawn circle, ignoring spokes and hubs; with a stated diameter it emits one reference
+      per axis.
+- [x] First real calibrations (2026-12-12, balsa-plans PR 9): Caudron from its drawn axle
+      dimension; L-29 vector page from its stated span. Both single-reference, flagged.
+- [x] Crop tool (2026-12-12): `bv crop` resamples a sheet-px box to square paper-mm pixels,
+      deskewed, and reports crop px → sheet px and → paper mm. Raster sheets only.
+- [x] Vector crop (2026-12-12): `bv pdf-paths --box` keeps the paths that pass through a
+      page-mm box.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
 - [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
