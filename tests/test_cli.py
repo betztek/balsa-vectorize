@@ -171,3 +171,23 @@ def test_trace_cells_with_border_closes_printwood_parts(tmp_path):
     f1_cell = min(on_border, key=lambda c: len(c["outline"]["segments"]))
     ys = [s["to"][1] for s in f1_cell["outline"]["segments"]]
     assert min(ys) == pytest.approx(0.0, abs=0.05)
+
+
+def test_trace_notch_signs_turns_drawn_boxes_into_notches(tmp_path):
+    import dataclasses
+
+    from balsa_vectorize.degrade import Degrade
+    from balsa_vectorize.synth import STRINGER_MATERIAL, write_former_plan
+
+    d = dataclasses.replace(Degrade.preset("clean"), notch_signs=True)
+    out = write_former_plan(tmp_path, degrade=d)
+    part = json.loads(out["parts"][0].read_text())
+    args = ["trace", str(out["sheet"]), "--fit", "--transform",
+            json.dumps(part["provenance"]["transform"]), "--plan", str(out["plan"])]
+    (plain,) = json.loads(run_cli(*args).stdout)["outlines"]
+    assert plain["notches"] == []
+    result = run_cli(*args, "--notch-signs")
+    assert result.returncode == 0, result.stderr
+    (o,) = json.loads(result.stdout)["outlines"]
+    assert [n["mates"] for n in o["notches"]] == [STRINGER_MATERIAL] * 3
+    assert o["flags"] == []

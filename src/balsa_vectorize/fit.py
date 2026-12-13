@@ -54,15 +54,20 @@ def _signed_area(p):
     return 0.5 * float(np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]))
 
 
-def _turn(p, k):
+def _turn(p, k, k2=None):
+    """Turn at each point between the chords k points back and k2 (default k) ahead."""
     a = p - np.roll(p, k, axis=0)
-    b = np.roll(p, -k, axis=0) - p
+    b = np.roll(p, -(k if k2 is None else k2), axis=0) - p
     return np.abs(np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(axis=1)))
 
 
 def _corner_candidates(p, step):
     k = max(2, round(WINDOW_MM / step))
-    t1, t2 = _turn(p, k), _turn(p, 2 * k)
+    t1 = _turn(p, k)
+    # Widen the window one side at a time: a corner next to another (a notch's floor) keeps
+    # its turn on the side away from its neighbour, where widening both sides would reach
+    # the neighbour and look like an arc.
+    t2 = np.minimum(_turn(p, 2 * k, k), _turn(p, k, 2 * k))
     ok = (t1 >= math.radians(CORNER_DEG)) & (t1 >= SHARPNESS * t2)
     n = len(p)
     m = max(k, round(MERGE_MM / step))

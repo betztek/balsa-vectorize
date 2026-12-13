@@ -2,7 +2,7 @@
 
 import math
 
-from balsa_vectorize.geometry import cut_notches, flatten
+from balsa_vectorize.geometry import cut_notches, edge_frame, flatten
 
 
 def fit_for(material_id, plan):
@@ -38,14 +38,13 @@ def notch_geometry(part, plan):
     """Each notch as mouth centre, unit inward direction, width and depth, in part mm."""
     out = []
     for n in notches(part):
-        p0, p1 = edge_ends(part["outline"], n["edge"])
-        length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        ux, uy = (p1[0] - p0[0]) / length, (p1[1] - p0[1]) / length
-        t = n["position_mm"]
+        p0, _ = edge_ends(part["outline"], n["edge"])
+        seg = part["outline"]["segments"][n["edge"]]
+        centre, _, inward = edge_frame(p0, seg, n["position_mm"])
         out.append(
             {
-                "centre": [p0[0] + ux * t, p0[1] + uy * t],
-                "inward": [-uy, ux],  # left of travel on a CCW outline
+                "centre": list(centre),
+                "inward": list(inward),  # left of travel on a CCW outline
                 "width_mm": notch_width(n, plan),
                 "depth_mm": n["depth_mm"],
             }

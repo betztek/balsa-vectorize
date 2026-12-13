@@ -27,7 +27,7 @@ from balsa_vectorize.degrade import (
     wobble,
 )
 from balsa_vectorize.geometry import bbox, flatten
-from balsa_vectorize.part import hole_polylines, outline_polyline
+from balsa_vectorize.part import hole_polylines, notch_geometry, outline_polyline
 from balsa_vectorize.render import LINE_MM, MM_PER_IN, render_sheet
 
 MARGIN_MM = 10.0
@@ -136,6 +136,61 @@ def former_f1():
     }
 
 
+FORMER_MATERIAL = "balsa-3-32"
+STRINGER_MATERIAL = "balsa-1-16-sq"
+
+
+def former_materials():
+    return [
+        {"id": FORMER_MATERIAL, "kind": "sheet", "nominal_thickness_mm": 2.38125, "grain": "length"},
+        {
+            "id": STRINGER_MATERIAL,
+            "kind": "strip",
+            "nominal_thickness_mm": 1.5875,
+            "width_mm": 1.5875,
+            "grain": "length",
+        },
+    ]
+
+
+def former_f2():
+    """Former F2: 50 mm flat bottom, 8 mm sides, round top (r 30 mm, centre (0, -8.58)),
+    three 1/16 in stringer notches on the arc: at its top and 12 mm either side."""
+    r, half = 30.0, 25.0
+    top = r * 2 * math.asin(half / r) / 2  # arc length to the top
+    return {
+        "id": "f2",
+        "label": "F2",
+        "qty": 1,
+        "mirror": False,
+        "material": FORMER_MATERIAL,
+        "grain_deg": 90.0,
+        "outline": {
+            "start": [-25.0, 0.0],
+            "segments": [
+                {"type": "line", "to": [25.0, 0.0]},
+                {"type": "line", "to": [25.0, 8.0]},
+                {"type": "arc", "to": [-25.0, 8.0], "radius": r, "ccw": True, "large": False},
+                {"type": "line", "to": [-25.0, 0.0]},
+            ],
+        },
+        "features": [
+            {"type": "notch", "mates": STRINGER_MATERIAL, "edge": 2, "position_mm": top + dx,
+             "depth_mm": 1.5875}
+            for dx in (-12.0, 0.0, 12.0)
+        ],
+        "status": "generated",
+        "flags": ["origin: bottom centre, x right, y up"],
+    }
+
+
+def write_former_plan(out_dir, dpi=300, degrade=None, seed=0):
+    """Former F2 alone, with its stringer notches on the arc."""
+    meta = {"id": "synthetic-former", "title": "Synthetic former F2"}
+    return write_plan(out_dir, meta, [(former_f2(), (0.0, 0.0), 0.0)], dpi, degrade, seed,
+                      former_materials())
+
+
 def write_rib_plan(out_dir, dpi=300, degrade=None, seed=0):
     """Rib R1 alone on a sheet."""
     meta = {"id": "synthetic-rib", "title": "Synthetic rib R1"}
@@ -223,7 +278,7 @@ def _screen_rotation(deg):
     return np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])
 
 
-def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
+def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0, plan_materials=None):
     """Write a synthetic plan: plan.yaml, sheets/sheet1.png, parts/<id>.json, truth.yaml.
 
     placed: [(part, at, angle_deg)]: the part's origin sits at paper mm `at` (X right,
@@ -236,6 +291,8 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
     (out_dir / "sheets").mkdir(parents=True, exist_ok=True)
     (out_dir / "parts").mkdir(exist_ok=True)
     plan = _plan(dpi, meta)
+    if plan_materials is not None:
+        plan["materials"] = plan_materials
 
     # Part mm -> paper mm before shifting: at + R(angle) @ (x, -y). Notches only cut inward,
     # so the un-notched outlines bound the drawing.
@@ -291,7 +348,17 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
             "version": __version__,
         }
 
-        poly = outline_polyline(part, plan)
+        if d.notch_signs:  # the uncut outline, each notch a box standing on it
+            o = part["outline"]
+            poly = flatten(o["start"], o["segments"])
+            for g in notch_geometry(part, plan):
+                m, n = np.asarray(g["centre"]), np.asarray(g["inward"])
+                t = np.array([n[1], -n[0]])
+                w, h = g["width_mm"] / 2, g["depth_mm"]
+                box = [m - w * t, m - w * t - h * n, m + w * t - h * n, m + w * t]
+                strokes.append((to_px(box), False))
+        else:
+            poly = outline_polyline(part, plan)
         hole_polys = hole_polylines(part)
         for loop, n_breaks in [(poly, d.breaks)] + [(h, 0) for h in hole_polys]:
             if not (d.wobble_mm or n_breaks):

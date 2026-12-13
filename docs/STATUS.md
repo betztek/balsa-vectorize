@@ -13,9 +13,9 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 
 ## Next session
 
-1. Notch signs drawn as boxes on the outline (Caudron F-4..F-7, `docs/DECISIONS.md`):
-   option to turn a tab of a mated stock's width into a notch; needs notches on arcs in
-   `.claude/rules/part-model.md` first.
+1. Apply `--notch-signs` to the Caudron F-4..F-7 crops (private repo) and compare with
+   the plan's stringer list; then flag bridged gaps where the outline turns (notches
+   missed next to a gap, `docs/DECISIONS.md` 2026-12-13).
 2. Try the tracer on the L-29 ribs (vector PDF, balsa-plans PR 9).
 3. Noise-adaptive fit tolerance, so worn straight lines come out as one line.
 4. Printwood scans whose lines stop short of the image edge: extend line ends to a
@@ -93,6 +93,8 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-13 Notches on arc edges (cut, render, detect); notch signs as notches
+  (`--notch-signs`); fitter keeps adjacent notch corners.
 - 2026-12-12 Dashed notch signs not bridged into tabs; synthetic notch marks.
 - 2026-12-12 Cell tracing (`--cells --border`), synthetic printwood sheet.
 - 2026-12-12 Leaders and letters touching outlines trimmed; synthetic leaders and letters.

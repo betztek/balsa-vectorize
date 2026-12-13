@@ -47,6 +47,11 @@ def build_parser():
     )
     tr.add_argument("--plan", help="plan.yaml: with --fit, find notches and match materials")
     tr.add_argument(
+        "--notch-signs",
+        action="store_true",
+        help="with --plan: boxes drawn on the outline, as wide as a material, are notches",
+    )
+    tr.add_argument(
         "--cells",
         action="store_true",
         help="trace every paper cell on its own (parts sharing lines); all cells returned",
@@ -145,7 +150,7 @@ def _trace(args):
             if plan is not None:
                 from balsa_vectorize.notch import detect_notches
 
-                found = detect_notches(o["outline"], plan)
+                found = detect_notches(o["outline"], plan, signs=args.notch_signs)
                 o["outline"], o["notches"] = found["outline"], found["notches"]
                 o["flags"] = o["flags"] + found["flags"]
             o["flags"] = o["flags"] + hole_flags

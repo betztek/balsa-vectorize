@@ -25,6 +25,7 @@ class Degrade:
     hatch_line_mm: float = 0.15
     leaders: int = 0  # annotation lines touching each outline from outside
     leader_mm: float = 8.0
+    notch_signs: bool = False  # draw notches as boxes standing on the uncut outline
     notch_marks: int = 0  # dashed 3-sided boxes standing on each outline (old plans' notch sign)
     mark_mm: tuple = (1.6, 2.4)  # the box's width along the edge and height outward
     dash_mm: tuple = (0.8, 0.5)  # dash and gap lengths

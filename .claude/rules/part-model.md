@@ -93,10 +93,13 @@ edge, y up. Other parts state their origin in `flags` until they get a rule of t
 
 ## Notches
 
-- `edge`: index into `outline.segments`. Line segments only for now; a notch on a curve
-  is an error until a plan needs one.
-- `position_mm`: distance along the edge from its start to the notch centre line.
-- `depth_mm`: normal to the edge, into the part.
+- `edge`: index into `outline.segments`: a line or an arc (a former's stringer notches sit
+  on its curved top). A notch on a cubic is an error until a plan needs one.
+- `position_mm`: distance along the edge from its start to the notch centre line, along
+  the arc for an arc edge.
+- `depth_mm`: normal to the edge, into the part. On an arc the notch is a rectangle square
+  to the edge at its centre (walls parallel to the radius there, not radial); its mouth
+  corners sit where the walls meet the arc. `docs/DECISIONS.md`, 2026-12-13.
 - `across` (optional): which side of the mated strip crosses the notch, `thickness`
   (default, a spar on edge) or `width` (a spar laid flat). `docs/DECISIONS.md`, 2026-12-12.
 - Width = that side of the mated material (`measured_*` when set, else nominal) + fit.

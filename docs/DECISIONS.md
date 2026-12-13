@@ -292,3 +292,38 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Also: a region with no centreline (thinner than half a stroke) no longer crashes the
   tracer (found on that scan with bridging off; defensive, no synthetic case).
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Notches on arcs, and notch signs as notches
+
+- Question: a former's stringer notches sit on its curved top, and the part model allowed
+  notches on line edges only. Decision: `edge` may be an arc; `position_mm` runs along the
+  arc. Shape: a rectangle square to the edge at the notch centre, walls parallel (a
+  stringer has parallel sides; radial walls would make the notch wider at its mouth than
+  the stringer), mouth corners where the walls meet the arc. part-model.md updated.
+  Assumed; no plan states it, and at these sizes (1/16 in (1.6 mm) notch, 30 mm (1.2 in)
+  radius) the mouth's sagitta is 0.01 mm, below kerf.
+- Detection: after a notch is taken out, its mouth, the curves either side and any short
+  corner pieces the fitter left (lines under twice the mouth width) become one arc when
+  one circle (least squares) fits all their points within 0.15 mm (ARC_FIT_MM, assumed:
+  three times the fit tolerance) and they are not straight. A notch is placed on the
+  nearest line or arc edge within 0.25 mm of its mouth centre (LOCATE_MM).
+- Question: old plans draw a notch to cut as a box standing on the uncut outline (Caudron
+  1911 formers, private repo). Decision: `detect_notches(..., signs=True)` /
+  `bv trace --notch-signs` also reads a tab (out, across, back in) as a notch when its
+  width matches a material; any other tab is outline (a former's whole body is a "tab"
+  50 mm wide on its arc's chord). Off by default: whether a plan draws notches this way is
+  Claude's call per plan, never the tool's guess.
+- Fitter change: a corner next to another corner (a notch floor 1/16 in (1.6 mm) wide) was
+  read as an arc, because the doubled window reached the neighbour. The doubled window now
+  widens one side at a time and takes the smaller turn. Mutation: the old window fails the
+  old-print case where it mattered.
+- Synthetic: former F2 (`write_former_plan`, r = 30 mm top arc, three 1/16 in stringer
+  notches), drawn cut and as signs; clean, and old-print seeds 1-5. Limits as for
+  straight notches (0.15 / 0.3 mm). Exact fitted outline: 0.04 mm, because the fitter lets
+  short runs stray past its tolerance (its dent allowance).
+- Known limit: in old-print, a gap within 3 mm of a notch (a drawn break, or one the
+  tracer bridged) leaves its corners untrusted, and the notch is missed: 5 of 15 cut
+  notches and 3 of 15 signs on F2's five seeds. Missed, never misplaced: the tests allow a miss only next to a gap and check
+  the outline away from gaps. Next if it matters: flag a bridged gap that sits where the
+  outline turns.
+- Status: Claude, owner review pending.
