@@ -68,6 +68,19 @@ def test_notch_matching_no_material_is_flagged():
     assert any("matches no material" in f for f in found["flags"])
 
 
+def test_a_sheet_as_thick_as_the_spar_strip_loses_the_tie_and_is_flagged():
+    # Real plans list 3/32" sheet and 3/32" sq. strip: both fit a 2.38 mm notch. A notch
+    # holds a strip (spar, stringer); the sheet is named in a flag for a person to check.
+    spar = next(m for m in materials() if m["id"] == SPAR_MATERIAL)
+    sheet = {"id": "sheet-same", "kind": "sheet", "nominal_thickness_mm":
+             spar["nominal_thickness_mm"], "grain": None}
+    plan = {"materials": [sheet, *materials()], "fit": PLAN["fit"]}
+    fitted = fit_outline(outline_polyline(rib_r1(), PLAN), tol=0.01)
+    found = detect_notches(fitted, plan)
+    assert [n["mates"] for n in found["notches"]] == [SPAR_MATERIAL, SPAR_MATERIAL]
+    assert sum("sheet-same" in f for f in found["flags"]) == 1
+
+
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_traced_old_print_notches_match_truth(tmp_path, seed):
     out = write_sample_sheet(tmp_path, degrade=Degrade.preset("old-print"), seed=seed)
