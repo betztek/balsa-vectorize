@@ -35,3 +35,9 @@ threads' decision logs don't collide; fold into `DECISIONS.md` when convenient.
   of this package). Only its `-m` (entities only) output reads cleanly in ezdxf; the units
   are then taken from `$INSUNITS` in its full output. One of three DWGs tried failed to
   convert (Fournier RF4 plot file, a newer format).
+- **X11. Hole key on merge with main** (2026-12-13): main's part model spells it
+  `centre`; the importer now writes `centre` too. Imported parts also have shaped holes
+  (`outline`), which main's code assumed away: `hole_polylines` and `transform_part` now
+  handle them, and `compare_holes` pairs circles only and counts shaped holes under
+  `shaped` (present only when there are any, so existing reports don't change). Scoring
+  shaped holes waits until a traced part has one.

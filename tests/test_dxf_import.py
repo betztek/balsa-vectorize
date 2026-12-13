@@ -12,7 +12,7 @@ import ezdxf
 import pytest
 
 from balsa_vectorize.dxf_import import DxfImportError, import_dxf
-from balsa_vectorize.geometry import bbox, flatten
+from balsa_vectorize.geometry import TOL_MM, bbox, flatten
 
 
 def _doc(insunits=4):
@@ -145,7 +145,8 @@ def test_mirrored_arc_from_negative_extrusion(tmp_path):
     part = import_dxf(_save(doc, tmp_path))["parts"][0]
     pts = _outline_points(part["outline"])
     assert bbox(pts) == pytest.approx((0, 0, 20, 10))
-    assert _area(pts) == pytest.approx(50 * math.pi, rel=1e-4)
+    # Chords inside the arc lose at most (2/3) * arc length * TOL_MM of area.
+    assert _area(pts) == pytest.approx(50 * math.pi, abs=10 * math.pi * TOL_MM)
 
 
 def test_circle_inside_a_part_is_a_hole(tmp_path):
@@ -157,7 +158,7 @@ def test_circle_inside_a_part_is_a_hole(tmp_path):
     assert len(part["features"]) == 1
     hole = part["features"][0]
     assert hole["type"] == "hole"
-    assert hole["center"] == pytest.approx([20, 15])
+    assert hole["centre"] == pytest.approx([20, 15])
     assert hole["diameter_mm"] == pytest.approx(8)
 
 

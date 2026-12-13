@@ -21,16 +21,31 @@ swaps) depend on this.
   plan.yaml            # source sheets, calibration, materials, stock list
   parts/<part-id>.json # one file per distinct part
   assembly.yaml        # where parts sit relative to each other (later phase)
+  truth.yaml           # synthetic plans only: degradation parameters, seed, break points
   out/                 # generated SVG/DXF, nested sheets
 ```
 
 ## plan.yaml
 
 - `id`, `title`, `designer`, `source` (where the scan came from), `license`
-- `sheets`: list of `{id, file, dpi, line_mm?, calibration}`. `file` is relative to the
-  plan directory. `line_mm`: drawn line width, synthetic sheets only. `calibration` =
-  `{mm_per_px: [x, y], rotation_deg, references}`, `references` being the reference
-  dimensions it was fitted to, each `{label, expected_mm, measured_px}`.
+- `sheets`: list of `{id, file, page?, image?, kind?, dpi, line_mm?, calibration}`. `file` is
+  relative to the plan directory. A sheet from a PDF names the PDF itself plus `page`
+  (from 1) and, for a scan page, `image` (the xref `bv pdf-inventory` reports); tools
+  extract the image at native resolution on demand, so no derived copy is committed.
+  `kind`: `scan` (default) or `vector`; a vector sheet has no pixels and works in page mm. `line_mm`: drawn line
+  width, synthetic sheets only. `calibration` =
+  `{mm_per_px: [x, y], rotation_deg, isotropic, references, flags}`, `references` being
+  the reference dimensions it was fitted to, each `{label, expected_mm, p0_px, p1_px}`
+  (Calibration). On a vector sheet, "px" are page mm. Synthetic sheets record the
+  generator's distortion instead: `{mm_per_px, rotation_deg, skew_deg, references}` with
+  references `{label, expected_mm, measured_px}`. In paper mm (X right, Y down) it is
+  M = R(rotation) · K(skew) · S(1/(k·mm_per_px)), k = dpi / 25.4: R(a) = [[cos a, sin a],
+  [−sin a, cos a]] (positive = counterclockwise on screen), K(s) = [[1, tan s], [0, 1]],
+  S = per-axis scale.
+- `regions`: where each part is drawn, before it is traced: `{id, label, sheet, box_px |
+  box_mm, material, qty}`. Claude's segmentation (a judgment, not a measurement); the
+  input for `bv crop` and the tracer. `material` may be the plan's wording until
+  `materials` exists.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
 - `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch
@@ -54,15 +69,18 @@ Feature types (start small, add when a real plan needs one):
 
 - `notch`: on an outline edge; `mates` (material or part id), `edge`, `position_mm`,
   `depth_mm` (below). Width is computed: mated thickness + fit. Never stored as a number.
-- `hole`: `center` and `diameter_mm` for a circle, else `outline` (same format as the part
-  outline, counterclockwise); `purpose` (lightening, dowel, wire), `null` when unknown.
+- `hole`: `centre` [x, y] and `diameter_mm` for a circle, else `outline` (same format as
+  the part outline, counterclockwise; imported DXF parts have shaped holes, 2026-12-13);
+  `purpose` (lightening, dowel, wire, or `null` when the plan doesn't say; a traced or
+  imported hole starts `null`).
 - `slot`: internal through-slot; `mates`, length.
 - `mark`: engrave-only line or text (rib position, part label).
 
 ## Coordinates
 
 Part-local, mm. Ribs: origin at the leading edge, x along the chord toward the trailing
-edge, y up. Other parts state their origin in `flags` until they get a rule of their own.
+edge, y up. Other parts state their origin in `flags` until they get a rule of their own
+(synthetic former F1: bottom centre, x right, y up).
 
 ## Outline
 
@@ -87,13 +105,18 @@ edge, y up. Other parts state their origin in `flags` until they get a rule of t
 
 ## Notches
 
-- `edge`: index into `outline.segments`. Line segments only for now; a notch on a curve
-  is an error until a plan needs one.
-- `position_mm`: distance along the edge from its start to the notch centre line.
-- `depth_mm`: normal to the edge, into the part.
-- Width = mated material's `nominal_thickness_mm` (or `measured_thickness_mm` when set) +
-  fit. For a rectangular spar, which side crosses the notch is an open question (assumed:
-  thickness); synthetic plans use square spars so it doesn't matter yet.
+- `edge`: index into `outline.segments`: a line or an arc (a former's stringer notches sit
+  on its curved top). A notch on a cubic is an error until a plan needs one.
+- `position_mm`: distance along the edge from its start to the notch centre line, along
+  the arc for an arc edge.
+- `depth_mm`: normal to the edge, into the part. On an arc the notch is a rectangle square
+  to the edge at its centre (walls parallel to the radius there, not radial); its mouth
+  corners sit where the walls meet the arc. `docs/DECISIONS.md`, 2026-12-13.
+- `across` (optional): which side of the mated strip crosses the notch, `thickness`
+  (default, a spar on edge) or `width` (a spar laid flat). `docs/DECISIONS.md`, 2026-12-12.
+- Width = that side of the mated material (`measured_*` when set, else nominal) + fit.
+- A traced notch whose width matches no material has `mates: null` and
+  `measured_width_mm`, and its part carries a flag, until a person picks the material.
 
 ## Fit and kerf
 
@@ -129,6 +152,23 @@ only, like the plans they come from (assumed, 2026-12-12).
   both sides (within 10°). The count and longest bridge are reported.
 - Parts-sheet edges (outermost rectangles holding parts) are dropped only when asked
   (`sheet_border`); their sizes are reported.
+
+## Calibration
+
+Paper shrinks differently along each axis, so scale is fitted per axis: a px vector on the
+sheet maps to paper mm as mm = diag(sx, sy) · R(−rotation_deg) · px, with `mm_per_px` =
+[sx, sy]. `rotation_deg` is the sheet's skew (positive turns the paper's x axis toward +v).
+Each reference gives two sheet points from a measuring tool and the length the plan states.
+`bv calibrate` fits sx, sy by least squares on relative error and reports each reference's
+residual in mm. References that all run along one axis can't separate sx and sy: the fit
+falls back to one scale and flags it.
+
+## Vector sheets
+
+A vector PDF page works in page mm: origin at the page's top-left corner, x right, y down,
+the same orientation as sheet pixels. `provenance.transform` then maps page mm to part mm,
+and `crop_px` is a crop box in page mm. A PDF image's placement on its page is reported by
+`bv pdf-extract` as `px_to_page_mm`, in the same 2×3 form.
 
 ## Generated, not traced
 

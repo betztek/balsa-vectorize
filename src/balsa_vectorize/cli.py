@@ -13,9 +13,32 @@ from balsa_vectorize import __version__
 
 class _JsonArgumentParser(argparse.ArgumentParser):
     def error(self, message):
-        code = "unknown_command" if "invalid choice" in message else "bad_arguments"
+        unknown = message.startswith("argument command: invalid choice")
+        code = "unknown_command" if unknown else "bad_arguments"
         _emit({"error": {"code": code, "message": message}})
         sys.exit(2)
+
+
+def _tol(value):
+    if value == "auto":
+        return value
+    try:
+        tol = float(value)
+    except ValueError:
+        tol = 0.0
+    if not tol > 0:
+        raise argparse.ArgumentTypeError(f"expected auto or a positive number of mm, got {value!r}")
+    return tol
+
+
+def _thicken(value):
+    try:
+        size = int(value)
+    except ValueError:
+        size = 0
+    if size < 1 or size % 2 == 0:
+        raise argparse.ArgumentTypeError(f"expected an odd number of px, 1 or more, got {value!r}")
+    return size
 
 
 def _emit(obj):
@@ -26,9 +49,105 @@ def build_parser():
     parser = _JsonArgumentParser(prog="bv", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print version as JSON")
     sub = parser.add_subparsers(dest="command")
-    synth = sub.add_parser("synth-rib", help="write synthetic rib R1: plan.yaml, sheet PNG, part")
-    synth.add_argument("--out", required=True, help="plan directory to write")
-    synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
+    for name, what in [
+        ("synth-rib", "rib R1"),
+        ("synth-sheet", "rib R1 and former F1"),
+        ("synth-printwood", "former F1 on the sheet's edge and rib R1 (clean only)"),
+    ]:
+        synth = sub.add_parser(name, help=f"write a synthetic plan with {what}")
+        synth.add_argument("--out", required=True, help="plan directory to write")
+        synth.add_argument("--dpi", type=int, default=300, help="sheet resolution (default 300)")
+        synth.add_argument(
+            "--preset", default="clean", choices=["clean", "old-print"], help="degradation"
+        )
+        synth.add_argument("--seed", type=int, default=0, help="random seed (default 0)")
+    tr = sub.add_parser("trace", help="closed centreline outline per part, sheet px (v0, raw)")
+    tr.add_argument("image", help="sheet image (PNG)")
+    tr.add_argument("--dpi", type=float, help="override the dpi stored in the image")
+    tr.add_argument("--fit", action="store_true", help="also fit lines/arcs/cubics, in mm")
+    tr.add_argument(
+        "--ink",
+        choices=["grey", "blue", "red", "green"],
+        default="grey",
+        help="trace only ink of this colour (default grey: all dark ink)",
+    )
+    tr.add_argument(
+        "--thicken",
+        type=_thicken,
+        default=1,
+        help="darken each pixel's neighbourhood of this odd size, px: hairlines (default 1)",
+    )
+    tr.add_argument(
+        "--transform", help="sheet px -> part mm, JSON 2x3 [[a,b,c],[d,e,f]]; needed with --fit"
+    )
+    tr.add_argument(
+        "--tol",
+        type=_tol,
+        default="auto",
+        help="fit tolerance, mm, or auto (default): from how far the drawing's straight "
+        "edges wander",
+    )
+    tr.add_argument("--plan", help="plan.yaml: with --fit, find notches and match materials")
+    tr.add_argument(
+        "--notch-signs",
+        action="store_true",
+        help="with --plan: boxes drawn on the outline, as wide as a material, are notches",
+    )
+    tr.add_argument(
+        "--cells",
+        action="store_true",
+        help="trace every paper cell on its own (parts sharing lines); all cells returned",
+    )
+    tr.add_argument(
+        "--border",
+        action="store_true",
+        help="with cells: the image edge closes parts (printwood); flagged",
+    )
+    cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
+    cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
+    cmp.add_argument("--truth", required=True, help="ground-truth part file")
+    cmp.add_argument("--traced", required=True, help="traced part file")
+    cmp.add_argument(
+        "--register",
+        action="store_true",
+        help="align the traced part to the truth first (for references in another pose)",
+    )
+    cmp.add_argument("--scale", action="store_true", help="with --register: fit a scale too")
+    inv = sub.add_parser("pdf-inventory", help="per page: size, scan/vector/mixed, images, dpi")
+    inv.add_argument("pdf")
+    ext = sub.add_parser("pdf-extract", help="write a page's embedded image at native resolution")
+    ext.add_argument("pdf")
+    ext.add_argument("--page", type=int, required=True, help="page number, from 1")
+    ext.add_argument("--out", required=True, help="directory to write the image to")
+    ext.add_argument("--image", type=int, help="image index on the page (default: largest)")
+    paths = sub.add_parser("pdf-paths", help="a page's vector paths in page mm")
+    paths.add_argument("pdf")
+    paths.add_argument("--page", type=int, required=True, help="page number, from 1")
+    paths.add_argument("--box", help="x0,y0,x1,y1 in page mm: only paths through it")
+    cal = sub.add_parser("calibrate", help="fit per-axis mm per px from reference dimensions")
+    cal.add_argument("references", help='JSON file: {"references": [...], "rotation_deg"?}')
+    cal.add_argument("--rotation-deg", type=float, help="sheet skew; overrides the file")
+    cr = sub.add_parser("crop", help="crop a sheet region to square pixels in paper mm")
+    cr.add_argument("sheet", help="sheet image (PNG/JPEG), e.g. from pdf-extract")
+    cr.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px")
+    cr.add_argument("--mm-per-px", required=True, help="sx,sy from calibrate")
+    cr.add_argument("--rotation-deg", type=float, default=0.0, help="sheet skew")
+    cr.add_argument("--out-mm-per-px", type=float, help="output resolution (default: finer axis)")
+    cr.add_argument("--out", required=True, help="crop PNG to write")
+    ml = sub.add_parser("measure-line", help="endpoints, angle and skew of a drawn straight line")
+    ml.add_argument("sheet", help="sheet image (PNG/JPEG)")
+    ml.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px round the line")
+    mc = sub.add_parser("measure-circle", help="centre and semi-axes of a drawn circle's rim")
+    mc.add_argument("sheet", help="sheet image (PNG/JPEG)")
+    mc.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px round the circle")
+    mc.add_argument("--diameter-mm", type=float, help="stated diameter: adds 2 references")
+    mc.add_argument(
+        "--edge",
+        default="center",
+        choices=["center", "outer"],
+        help="which edge of the rim the stated diameter is to",
+    )
+    mc.add_argument("--label", default="circle", help="reference label")
     imp = sub.add_parser(
         "import-dxf", help="read a third-party DXF into reference part files (part-model.md)"
     )
@@ -74,24 +193,232 @@ def _import_dxf(args):
     report["labels"] = {p["id"]: p["label"] for p in result["parts"] if p["label"]}
     report["out"] = str(out)
     _emit(report)
+
+
+def _compare(args):
+    from pathlib import Path
+
+    import yaml
+
+    from balsa_vectorize.metrics import compare_holes, compare_notches, contour_error, register
+    from balsa_vectorize.part import outline_polyline, transform_part
+
+    plan = yaml.safe_load(Path(args.plan).read_text())
+    truth = json.loads(Path(args.truth).read_text())
+    traced = json.loads(Path(args.traced).read_text())
+    out = {}
+    truth_poly = outline_polyline(truth, plan)
+    if args.register:
+        r = register(outline_polyline(traced, plan), truth_poly, scale=args.scale)
+        out["register"] = {k: r[k] for k in ("matrix", "mirror", "scale")}
+        out["contour"] = contour_error(r["points"], truth_poly)
+        if r["mirror"]:
+            out["notches"] = out["holes"] = None
+            out["note"] = "mirrored: notches and holes not compared"
+            _emit(out)
+            return 0
+        traced = transform_part(traced, r["matrix"])
+    else:
+        out["contour"] = contour_error(outline_polyline(traced, plan), truth_poly)
+    out["notches"] = compare_notches(traced, truth, plan)
+    out["holes"] = compare_holes(traced, truth)
+    _emit(out)
+    return 0
+
+
+def _trace(args):
+    from pathlib import Path
+
+    import numpy as np
+    from PIL import Image
+
+    from balsa_vectorize.trace import ink_image, trace_cells, trace_sheet
+
+    image = Image.open(args.image)
+    dpi = args.dpi or image.info.get("dpi", (None,))[0]
+    if not dpi:
+        _emit({"error": {"code": "no_dpi", "message": "image states no dpi; pass --dpi"}})
+        return 2
+    dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
+    grey = ink_image(np.asarray(image.convert("RGB")), args.ink, args.thicken)
+    if args.cells or args.border:
+        outlines = trace_cells(grey, dpi=dpi, border=args.border)
+    else:
+        outlines = trace_sheet(grey, dpi=dpi)
+    if args.fit:
+        from balsa_vectorize.fit import drawing_tolerance, fit_outline, gap_flags
+        from balsa_vectorize.holes import fit_hole
+
+        if not args.transform:
+            _emit({"error": {"code": "bad_arguments", "message": "--fit needs --transform"}})
+            return 2
+        t = np.array(json.loads(args.transform), dtype=float)
+
+        def to_mm(pts):
+            return np.asarray(pts, dtype=float) @ t[:, :2].T + t[:, 2]
+
+        plan = None
+        if args.plan:
+            import yaml
+
+            plan = yaml.safe_load(Path(args.plan).read_text())
+        for o in outlines:
+            untrusted = [q for b in o.get("bridges_px", []) for q in to_mm(b)]
+            pts = to_mm(o["outline_px"])
+            tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
+            o["fit_tol_mm"] = tol
+            stroke = o["stroke_px"] * abs(np.linalg.det(t[:, :2])) ** 0.5
+            o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted, stroke_mm=stroke)
+            o["flags"] = o["flags"] + gap_flags(pts, [to_mm(b) for b in o.get("bridges_px", [])])
+            fitted = [fit_hole(to_mm(h)) for h in o.get("holes_px", [])]
+            o["holes"] = [h for h in fitted if h["type"] == "hole"]
+            hole_flags = [h["message"] for h in fitted if h["type"] == "flag"]
+            if plan is not None:
+                from balsa_vectorize.notch import detect_notches
+
+                found = detect_notches(o["outline"], plan, signs=args.notch_signs)
+                o["outline"], o["notches"] = found["outline"], found["notches"]
+                o["flags"] = o["flags"] + found["flags"]
+            o["flags"] = o["flags"] + hole_flags
+    _emit({"dpi": dpi, "outlines": outlines})
     return 0
 
 
 def _synth_rib(args):
     from pathlib import Path
 
-    from balsa_vectorize.synth import write_rib_plan
+    from balsa_vectorize.degrade import Degrade
+    from balsa_vectorize.synth import write_printwood_sheet, write_rib_plan, write_sample_sheet
 
     out = Path(args.out)
-    paths = write_rib_plan(out, dpi=args.dpi)
+    write = {
+        "synth-rib": write_rib_plan,
+        "synth-sheet": write_sample_sheet,
+        "synth-printwood": write_printwood_sheet,
+    }[args.command]
+    if args.command == "synth-printwood" and args.preset != "clean":
+        _emit({"error": {"code": "bad_arguments", "message": "synth-printwood is clean only"}})
+        return 2
+    paths = write(out, dpi=args.dpi, degrade=Degrade.preset(args.preset), seed=args.seed)
     _emit(
         {
             "dpi": args.dpi,
             "plan": str(paths["plan"].relative_to(out)),
             "sheet": str(paths["sheet"].relative_to(out)),
             "parts": [str(p.relative_to(out)) for p in paths["parts"]],
+            "truth": str(paths["truth"].relative_to(out)),
         }
     )
+    return 0
+
+
+def _measure_circle(args):
+    from balsa_vectorize.measure import MeasureError, measure_circle
+
+    try:
+        _emit(
+            measure_circle(
+                args.sheet,
+                _floats(args.box, 4, "box"),
+                diameter_mm=args.diameter_mm,
+                edge=args.edge,
+                label=args.label,
+            )
+        )
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    except MeasureError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
+
+
+def _measure_line(args):
+    from balsa_vectorize.measure import MeasureError, measure_line
+
+    try:
+        _emit(measure_line(args.sheet, _floats(args.box, 4, "box")))
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    except MeasureError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
+
+
+def _floats(text, n, name):
+    try:
+        vals = [float(x) for x in text.split(",")]
+    except ValueError:
+        vals = []
+    if len(vals) != n:
+        raise ValueError(f"--{name} needs {n} comma-separated numbers, got {text!r}")
+    return vals
+
+
+def _crop(args):
+    from balsa_vectorize.crop import CropError, crop
+
+    try:
+        box = _floats(args.box, 4, "box")
+        scale = _floats(args.mm_per_px, 2, "mm-per-px")
+        _emit(
+            crop(
+                args.sheet,
+                box,
+                scale,
+                args.out,
+                rotation_deg=args.rotation_deg,
+                out_mm_per_px=args.out_mm_per_px,
+            )
+        )
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    except CropError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
+
+
+def _calibrate(args):
+    from pathlib import Path
+
+    from balsa_vectorize.calibrate import CalibrationError, fit
+
+    path = Path(args.references)
+    if not path.is_file():
+        _emit({"error": {"code": "not_found", "message": f"no such file: {path}"}})
+        return 1
+    data = json.loads(path.read_text())
+    rotation = args.rotation_deg if args.rotation_deg is not None else data.get("rotation_deg", 0.0)
+    try:
+        _emit(fit(data["references"], rotation_deg=rotation))
+    except CalibrationError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
+    return 0
+
+
+def _pdf(args):
+    from balsa_vectorize import pdf
+
+    try:
+        if args.command == "pdf-inventory":
+            _emit(pdf.inventory(args.pdf))
+        elif args.command == "pdf-extract":
+            _emit(pdf.extract_image(args.pdf, args.page, args.out, index=args.image))
+        else:
+            box = _floats(args.box, 4, "box") if args.box else None
+            _emit(pdf.vector_paths(args.pdf, args.page, box_mm=box))
+    except ValueError as e:
+        _emit({"error": {"code": "bad_arguments", "message": str(e)}})
+        return 2
+    except pdf.IntakeError as e:
+        _emit({"error": {"code": e.code, "message": e.message}})
+        return 1
     return 0
 
 
@@ -101,10 +428,24 @@ def main(argv=None):
     if args.version:
         _emit({"version": __version__})
         return 0
-    if args.command == "synth-rib":
+    if args.command in ("synth-rib", "synth-sheet", "synth-printwood"):
         return _synth_rib(args)
     if args.command == "import-dxf":
         return _import_dxf(args)
+    if args.command == "trace":
+        return _trace(args)
+    if args.command == "compare":
+        return _compare(args)
+    if args.command == "measure-circle":
+        return _measure_circle(args)
+    if args.command == "measure-line":
+        return _measure_line(args)
+    if args.command == "crop":
+        return _crop(args)
+    if args.command == "calibrate":
+        return _calibrate(args)
+    if args.command in ("pdf-inventory", "pdf-extract", "pdf-paths"):
+        return _pdf(args)
     parser.print_help(sys.stderr)
     return 1
 

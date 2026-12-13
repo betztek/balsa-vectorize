@@ -694,7 +694,7 @@ def import_dxf(path, units=None, tol_mm=0.05, prefix="p", sheet_border=False, br
                 features.append(
                     {
                         "type": "hole",
-                        "center": [cx - x0, cy - y0],
+                        "centre": [cx - x0, cy - y0],
                         "diameter_mm": 2 * r,
                         "purpose": None,
                     }

@@ -1,0 +1,512 @@
+"""Trace v0: a sheet image to closed centreline outlines, one per part, in sheet px.
+
+1. Ink = pixels darker than halfway between paper and ink grey; specks smaller than MIN_SPECK_MM2 dropped.
+2. Broken lines are bridged: each skeleton endpoint is joined to the nearest skeleton
+   pixel within BRIDGE_MM that is not on its own branch. A loose piece under DASH_MM is
+   bridged from only if each of its ends has a long piece straight ahead (an outline
+   fragment); otherwise it is a dash and stays loose. (Endpoint-to-endpoint failed: a
+   hatch line meeting a break's end leaves no endpoint there. A morphological closing was
+   rejected: wide enough to seal breaks, it also seals a 1/16" (1.6 mm) notch.)
+3. Outside = background reachable from the sheet edge. Each other connected region is a
+   part: its outline stroke, hatching, holes and all.
+4. The stroke's centreline is the level set of distance-from-outside at half the stroke
+   width. The width is the ink mass in a band along the outline over the band's length,
+   from grey levels, so it isn't quantized to whole pixels.
+
+5. Holes: a paper region inside a part that doesn't touch the outline stroke and is
+   wider than MIN_HOLE_MM across. Its stroke's centreline is the level set of
+   distance-from-the-hole at half the stroke width, refined like the outline.
+
+Corners come out rounded by about half the stroke width; segment fitting restores them.
+"""
+
+import numpy as np
+from scipy import ndimage, spatial
+from skimage import draw, filters, measure, morphology
+
+BRIDGE_MM = 1.2  # longest gap bridged (assumed; old-print breaks are 0.8 mm before blur)
+COS_AHEAD = np.cos(np.radians(35))  # a bridge continues the line within 35 degrees
+DASH_MM = 3.0  # loose ink shorter than this may be a dash, or a dashed corner (assumed)
+DASH_TURN_DEG = 20.0  # dashes of one line run the same way within this (assumed)
+MIN_SPECK_MM2 = 0.05  # ink blobs smaller than this are noise
+MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed)
+MIN_HOLE_MM = 2.0  # narrower paper regions are hatching gaps, not holes (assumed)
+MM_PER_IN = 25.4
+ZOOM = 4  # sub-pixel refinement of each part's outline
+MAX_ZOOMED_PX = 40e6  # larger crops refine less (memory); at 600 dpi 1 px is 0.04 mm
+
+
+def ink_mask(image, dpi):
+    """(ink, threshold): ink pixels and the grey level that splits them from paper."""
+    g = np.asarray(image, dtype=float)
+    # Otsu only separates paper from ink; the threshold is their midpoint, where an
+    # anti-aliased edge pixel is half covered. (Otsu's own threshold sat high on clean
+    # sheets, counting 48%-covered pixels as ink and moving every edge ~0.5 px outward.)
+    otsu = filters.threshold_otsu(g)
+    # Ink level from the darkest tenth: blurred edges and thin hatching read lighter.
+    paper, ink_level = np.median(g[g > otsu]), np.percentile(g[g <= otsu], 10)
+    threshold = (paper + ink_level) / 2
+    ink = g < threshold
+    px_per_mm = dpi / MM_PER_IN
+    ink = morphology.remove_small_objects(ink, max_size=max(1, round(MIN_SPECK_MM2 * px_per_mm**2)))
+    return ink, threshold
+
+
+_NEIGHBOURS = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]
+
+
+def _endpoints(skeleton):
+    neighbours = ndimage.convolve(skeleton.astype(np.uint8), np.ones((3, 3)), mode="constant")
+    return np.argwhere(skeleton & (neighbours == 2))  # itself + one neighbour
+
+
+def _own_branch(skeleton, start, steps):
+    """Skeleton pixels within `steps` moves of `start` along the skeleton, each with its
+    move count."""
+    seen = {tuple(start): 0}
+    frontier = [tuple(start)]
+    rows, cols = skeleton.shape
+    for step in range(1, steps + 1):
+        nxt = []
+        for r, c in frontier:
+            for dr, dc in _NEIGHBOURS:
+                q = (r + dr, c + dc)
+                if 0 <= q[0] < rows and 0 <= q[1] < cols and skeleton[q] and q not in seen:
+                    seen[q] = step
+                    nxt.append(q)
+        frontier = nxt
+    return seen
+
+
+def _line_fragments(plans, pieces, is_long):
+    """Short pieces that belong to a line: {piece: bool}. A short piece qualifies when each
+    of its ends faces, straight ahead, a long piece, or another short piece running the same
+    way (within DASH_TURN_DEG, end to end); and every piece so chained qualifies too. A
+    broken outline's fragment, or a dashed stretch of outline, chains to long pieces; a
+    dashed box turns at its corners, so it doesn't."""
+    ends = {}
+    for end, _, ahead in plans:
+        ends.setdefault(int(pieces[tuple(end)]), []).append((np.asarray(end, float), ahead))
+    direction = {}
+    for piece, es in ends.items():
+        if len(es) == 2:
+            d = es[1][0] - es[0][0]
+            direction[piece] = d / max(np.hypot(*d), 1e-9)
+
+    def same_way(a, b):
+        return a in direction and b in direction and abs(direction[a] @ direction[b]) >= (
+            np.cos(np.radians(DASH_TURN_DEG))
+        )
+
+    ok = {p: len(es) == 2 for p, es in ends.items() if not is_long[p]}
+    changed = True
+    while changed:  # drop pieces with an end facing nothing usable, until none is left
+        changed = False
+        for p in [q for q, good in ok.items() if good]:
+            for _, ahead in ends[p]:
+                if ahead and is_long[ahead]:
+                    continue
+                if ahead and ok.get(ahead) and same_way(p, ahead):
+                    continue
+                ok[p] = False
+                changed = True
+                break
+    return ok
+
+
+def bridge_gaps(ink, dpi):
+    """Join each skeleton endpoint to the nearest skeleton pixel within BRIDGE_MM that is not
+    on its own branch, with a line 3 px wide. Returns (ink, [(end, target)]) in (row, col)."""
+    skeleton = morphology.skeletonize(ink)
+    ends = _endpoints(skeleton)
+    out = ink.copy()
+    bridges = []
+    if len(ends) == 0:
+        return out, bridges
+    pixels = np.argwhere(skeleton)
+    tree = spatial.cKDTree(pixels)
+    reach = BRIDGE_MM * dpi / MM_PER_IN
+    # Dashes (a dashed notch sign, a centre line) stay loose: joined, they'd close shapes
+    # the plan leaves open. A short piece is bridged from only when it is part of a line
+    # between long pieces (_line_fragments): a broken outline's fragment, or a dashed
+    # stretch of outline.
+    pieces, _ = ndimage.label(skeleton, structure=np.ones((3, 3)))
+    is_long = np.bincount(pieces.ravel()) >= DASH_MM * dpi / MM_PER_IN
+    plans = []  # (end, target, piece straight ahead: its label, or 0)
+    for end in ends:
+        own = _own_branch(skeleton, end, int(2 * reach))
+        near = [pixels[k] for k in tree.query_ball_point(end, reach) if tuple(pixels[k]) not in own]
+        if not near:
+            plans.append((end, None, False))
+            continue
+        # The line's direction at the end: from the branch pixels ~a stroke width back.
+        back = [np.array(q) for q, n in own.items() if 3 <= n <= 6]
+        target = min(near, key=lambda p: np.hypot(*(p - end)))
+        piece_ahead = 0
+        if back:
+            heading = end - np.mean(back, axis=0)
+            heading /= max(np.hypot(*heading), 1e-9)
+            ahead = [
+                p for p in near if np.dot(p - end, heading) >= COS_AHEAD * np.hypot(*(p - end))
+            ]
+            if ahead:
+                target = min(ahead, key=lambda p: np.hypot(*(p - end)))
+                piece_ahead = int(pieces[tuple(target)])
+        plans.append((end, target, piece_ahead))
+    fragment = _line_fragments(plans, pieces, is_long)
+    for end, target, _ in plans:
+        piece = pieces[tuple(end)]
+        if target is None or not (is_long[piece] or fragment[piece]):
+            continue
+        bridges.append((end, target))
+        rr, cc = draw.line(*end, *target)
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                out[
+                    np.clip(rr + dr, 0, ink.shape[0] - 1), np.clip(cc + dc, 0, ink.shape[1] - 1)
+                ] = True
+    return out, bridges
+
+
+def outside_mask(ink):
+    """Background reachable from the sheet edge."""
+    return _from_edge(~ink)
+
+
+def _from_edge(background):
+    labels, _ = ndimage.label(background)
+    edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    return np.isin(labels, edge[edge > 0])
+
+
+def stroke_half_width(ink, region, dist_out):
+    """Half the outline stroke's width, px, as the EDT of the ink measures it (pixel-centre
+    distances, so biased by +0.5 px exactly like dist_out)."""
+    stroke = ink & region
+    d_ink = ndimage.distance_transform_edt(stroke)
+    ridge = morphology.skeletonize(stroke)
+    # Ridge pixels whose nearest non-ink is the outside belong to the outline stroke.
+    on_outline = ridge & (np.abs(dist_out - d_ink) < 1.0)
+    vals = d_ink[on_outline]
+    return float(np.median(vals)) if len(vals) else 1.0
+
+
+def stroke_width_grey(grey, region, dist_out, half):
+    """Outline stroke width, px, from grey levels: ink mass in a band along the outline
+    divided by the band's length. Not quantized to whole pixels like the binary EDT."""
+    outside = ~region
+    near_out = outside & (ndimage.distance_transform_edt(outside) <= 2)
+    band_in = region & (dist_out <= 2 * half + 1.5)
+    paper = np.median(grey[near_out]) if near_out.any() else grey.max()
+    ink_level = np.percentile(grey[band_in], 2)
+    if paper - ink_level < 1e-6:
+        return None
+    r = np.clip((paper - grey) / (paper - ink_level), 0, 1)
+    mass = r[band_in | near_out].sum()
+    contours = measure.find_contours(dist_out, half)
+    if not contours:
+        return None
+    c = max(contours, key=len)
+    length = np.hypot(*np.diff(c, axis=0).T).sum()
+    return mass / length if length > 0 else None
+
+
+def trim_attached(region, ink, dist_out, width):
+    """The part without lines that touch its outline from outside (leaders, text).
+
+    The part's inside is its paper past the outline stroke (ink isn't used: next to a
+    leader the stroke's own distance from outside is raised). Pieces of region more than
+    a stroke width (+1.5 px) from the inside are dropped when they reach well past it.
+    Returns (trimmed region, dropped pixels)."""
+    inside = region & ~ink & (dist_out > width + 1)
+    # The inside grows from the widest paper across ink up to one stroke thick:
+    # hatching and a hole's stroke are crossed; a letter's counter (the hole in O, B, 8)
+    # sits behind the outline stroke and a letter stroke, so a label stays outside.
+    labels, n = ndimage.label(inside)
+    if n:
+        ids = np.arange(1, n + 1)
+        wide = np.asarray(ndimage.maximum(ndimage.distance_transform_edt(inside), labels, ids))
+        keep = ids == ids[np.argmax(wide)]
+        for _ in range(50):
+            gap = ndimage.distance_transform_edt(~np.isin(labels, ids[keep]))
+            near = np.asarray(ndimage.minimum(gap, labels, ids)) <= width + 1.5
+            if (near & ~keep).sum() == 0:
+                break
+            keep |= near
+        inside = np.isin(labels, ids[keep])
+    if not inside.any():
+        return region, np.zeros_like(region)
+    d_in = ndimage.distance_transform_edt(~inside)
+    beyond = region & (d_in > width + 1.5)
+    # A convex corner's stroke reaches up to sqrt 2 x (width + 1) from the inside; only
+    # pieces reaching further than that are attached lines.
+    labels, _ = ndimage.label(beyond, structure=np.ones((3, 3)))
+    attached = np.unique(labels[beyond & (d_in > 1.5 * (width + 1) + 1)])
+    trimmed = ndimage.binary_fill_holes(region & ~np.isin(labels, attached[attached > 0]))
+    return trimmed, region & ~trimmed
+
+
+def _refined_distance(grey, region, ink, bridged, threshold, dropped=None):
+    """Distance from outside, in px, at ZOOM x resolution: the grey crop is upsampled
+    bilinearly (pixel areas aligned) and split at the same threshold, so edges fall where
+    pixels are half covered instead of on whole-pixel boundaries. Bridges are kept."""
+    z = ZOOM
+    g = ndimage.zoom(grey, z, order=1, grid_mode=True, mode="nearest")
+    block = np.ones((z, z), dtype=bool)
+    # Bridges grow a pixel so no sliver of paper slips past them at the finer scale, and
+    # the 1x region's interior stays inside whatever the finer threshold says.
+    bridges = ndimage.binary_dilation(bridged & ~ink) & region
+    ink_z = (g < threshold) | np.kron(bridges, block)
+    inside = ~_from_edge(~ink_z) & np.kron(ndimage.binary_dilation(region, iterations=2), block)
+    inside |= np.kron(ndimage.binary_erosion(region, iterations=2), block)
+    if dropped is not None:
+        inside &= ~np.kron(dropped, block)
+    return ndimage.distance_transform_edt(inside) / z
+
+
+def _to_sheet(contour, r0, c0, z=ZOOM):
+    """find_contours (row, col) at z x sub-pixel centres -> sheet px (corner origin),
+    thinned to 0.05 px, open (no repeated first point)."""
+    contour = measure.approximate_polygon(contour, tolerance=0.05 * z)
+    uv = np.stack([(contour[:, 1] + 0.5) / z + c0 - 1, (contour[:, 0] + 0.5) / z + r0 - 1], axis=1)
+    return uv[:-1] if np.allclose(uv[0], uv[-1]) else uv
+
+
+def _zoom_for(shape):
+    return max(1, min(ZOOM, int((MAX_ZOOMED_PX / (shape[0] * shape[1])) ** 0.5)))
+
+
+def _loop_around(g, cell, bridges, threshold, width, beyond=None, z=ZOOM):
+    """Centreline of the stroke around a paper cell, in crop (row, col) at ZOOM x: the
+    level set of distance from the cell's paper (refined at z x) at half the stroke
+    width. `g` is the crop's grey at z x; `beyond` marks crop pixels outside the image,
+    where the loop runs along the image edge instead."""
+    block = np.ones((z, z), dtype=bool)
+    # The cell's paper at the finer scale, within a pixel or two of the 1x cell.
+    white = (g >= threshold) & ~np.kron(bridges, block)
+    white &= np.kron(ndimage.binary_dilation(cell, iterations=2), block)
+    core = np.kron(ndimage.binary_erosion(cell, iterations=2), block)
+    if beyond is not None:
+        white &= ~np.kron(beyond, block)
+    lab, _ = ndimage.label(white | core)
+    keep = np.unique(lab[core])
+    fine = np.isin(lab, keep[keep > 0])
+    d = ndimage.distance_transform_edt(~fine) / z
+    if beyond is not None:
+        d[np.kron(beyond, block)] = 1e6
+    contours = measure.find_contours(d, width / 2 + 0.5 / z)
+    return max(contours, key=len) if contours else None
+
+
+def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
+    """Centreline loops of the holes in one part's crop, sheet px."""
+    paper = reg & ~ink
+    labels, n = ndimage.label(paper)
+    g = None
+    loops = []
+    for k in range(1, n + 1):
+        hole = labels == k
+        if dist_out[hole].min() <= width + 1.5:  # touches the outline stroke: part body
+            continue
+        if 2 * ndimage.distance_transform_edt(hole).max() < MIN_HOLE_MM * px_per_mm:
+            continue
+        if g is None:
+            g = ndimage.zoom(grey, ZOOM, order=1, grid_mode=True, mode="nearest")
+            bridges = ndimage.binary_dilation(ink & ~raw) & reg
+        loop = _loop_around(g, hole, bridges, threshold, width)
+        if loop is not None:
+            loops.append(_to_sheet(loop, r0, c0).tolist())
+    return loops
+
+
+INKS = ("grey", "blue", "red", "green")
+
+
+def ink_image(rgb, ink="grey", thicken=1):
+    """Grey image to trace from an RGB sheet: "grey" is luminance (ITU-R 601, as PIL's "L");
+    a colour keeps only ink of that colour, as 255 minus how far its channel stands above
+    the other two (black, white and other colours become paper). `thicken` (odd, px): a
+    minimum filter of that size, for hairlines a renderer breaks into specks."""
+    rgb = np.asarray(rgb)
+    if ink == "grey":
+        from PIL import Image
+
+        grey = np.asarray(Image.fromarray(rgb.astype(np.uint8), "RGB").convert("L"))
+    else:
+        c = rgb.astype(int)
+        k = {"red": 0, "green": 1, "blue": 2}[ink]
+        others = np.max(np.delete(c, k, axis=2), axis=2)
+        grey = (255 - np.clip(c[..., k] - others, 0, 255)).astype(np.uint8)
+    if thicken > 1:
+        grey = ndimage.minimum_filter(grey, size=thicken)
+    return grey
+
+
+def trace_sheet(image, dpi=300):
+    """Outlines of the parts on a sheet: [{"outline_px": [[u, v], ...], "stroke_px": w,
+    "bridges_px": [[[u0, v0], [u1, v1]], ...], "holes_px": [[[u, v], ...], ...], "flags": [...]}], in sheet px."""
+    raw, threshold = ink_mask(image, dpi)
+    ink, bridges = bridge_gaps(raw, dpi)
+    outside = outside_mask(ink)
+    labels, n = ndimage.label(~outside)
+    px_per_mm = dpi / MM_PER_IN
+    out = []
+    for i in range(1, n + 1):
+        region = labels == i
+        if region.sum() < MIN_PART_MM2 * px_per_mm**2:
+            continue
+        rows, cols = np.nonzero(region)
+        r0, r1 = max(rows.min() - 2, 0), rows.max() + 3
+        c0, c1 = max(cols.min() - 2, 0), cols.max() + 3
+        reg = np.pad(region[r0:r1, c0:c1], 1)
+        dist_out = ndimage.distance_transform_edt(reg)
+        half = stroke_half_width(np.pad(ink[r0:r1, c0:c1], 1), reg, dist_out)
+        grey = np.pad(np.asarray(image, dtype=float)[r0:r1, c0:c1], 1, mode="edge")
+        width = stroke_width_grey(grey, reg, dist_out, half)
+        if width is None:
+            width = 2 * (half - 0.5)
+        reg, dropped = trim_attached(reg, np.pad(ink[r0:r1, c0:c1], 1), dist_out, width)
+        dist_out = ndimage.distance_transform_edt(reg)
+        crop = (slice(r0, r1), slice(c0, c1))
+        fine = _refined_distance(
+            np.pad(np.asarray(image, dtype=float)[crop], 1, mode="constant", constant_values=255),
+            reg,
+            np.pad(raw[crop], 1),
+            np.pad(ink[crop], 1),
+            threshold,
+            dropped,
+        )
+        # EDT measures to sub-pixel centres: + half a sub-pixel.
+        contours = measure.find_contours(fine, width / 2 + 0.5 / ZOOM)
+        if not contours:  # an enclosed sliver thinner than half a stroke: not a part
+            continue
+        uv = _to_sheet(max(contours, key=len), r0, c0)
+        holes = _holes(
+            np.pad(np.asarray(image, dtype=float)[crop], 1, mode="constant", constant_values=255),
+            reg,
+            np.pad(ink[crop], 1),
+            np.pad(raw[crop], 1),
+            dist_out,
+            width,
+            threshold,
+            px_per_mm,
+            r0,
+            c0,
+        )
+        # Bridged breaks: where the outline is drawn by us, not by the plan. (row, col) of
+        # pixel centres -> sheet px.
+        mine = [
+            [[float(c + 0.5), float(r + 0.5)] for r, c in pair]
+            for pair in bridges
+            if region[tuple((np.asarray(pair[0]) + np.asarray(pair[1])) // 2)]
+        ]
+        flags = []
+        if rows.min() == 0 or cols.min() == 0 or rows.max() == labels.shape[0] - 1 or (
+            cols.max() == labels.shape[1] - 1
+        ):
+            flags.append("part touches the image edge: its outline may be cut off; crop wider")
+        out.append(
+            {
+                "outline_px": uv.tolist(),
+                "stroke_px": float(width),
+                "bridges_px": mine,
+                "holes_px": holes,
+                "flags": flags,
+            }
+        )
+    return out
+
+
+def trace_cells(image, dpi=300, border=False):
+    """Parts as paper cells: each region of paper enclosed by ink is traced on its own,
+    by the stroke around it. For sheets where parts share lines, or where the sheet's
+    edge is a part's edge (printwood: with border=True, cells touching the image edge are
+    closed along it and flagged). Every cell is returned, scrap between parts included,
+    with `inside_of`: the cell that surrounds it across one stroke, if only one does (a
+    hole's paper is inside its part's; a part's is inside the scrap's). Which cells are
+    parts, holes or scrap is the caller's decision.
+    [{"cell", "outline_px", "stroke_px", "inside_of", "flags"}], sheet px."""
+    grey = np.asarray(image, dtype=float)
+    raw, threshold = ink_mask(grey, dpi)
+    ink, _ = bridge_gaps(raw, dpi)
+    px_per_mm = dpi / MM_PER_IN
+    labels, n = ndimage.label(~ink)
+    rows, cols = labels.shape
+    edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])))
+    d_ink = ndimage.distance_transform_edt(ink)
+    ridge = morphology.skeletonize(ink)
+    half = float(np.median(d_ink[ridge])) if ridge.any() else 1.0
+    m = int(np.ceil(4 * half)) + 4
+    objects = ndimage.find_objects(labels)
+    cells, widths = [], []
+    for i in range(1, n + 1):
+        sl = objects[i - 1]
+        if sl is None or (labels[sl] == i).sum() < MIN_PART_MM2 * px_per_mm**2:
+            continue
+        touches = i in edge
+        if touches and not border:
+            continue
+        r0, r1 = sl[0].start - m, sl[0].stop + m
+        c0, c1 = sl[1].start - m, sl[1].stop + m
+        win = (slice(max(r0, 0), min(r1, rows)), slice(max(c0, 0), min(c1, cols)))
+        pad = ((max(-r0, 0), max(r1 - rows, 0)), (max(-c0, 0), max(c1 - cols, 0)))
+        crop = {
+            "grey": np.pad(grey[win], pad, mode="edge"),
+            "cell": np.pad(labels[win] == i, pad),
+            "labels": np.pad(labels[win], pad),
+            "ink": np.pad(ink[win], pad),
+            "bridged": np.pad(ink[win] & ~raw[win], pad),
+            "beyond": np.pad(np.zeros(labels[win].shape, bool), pad, constant_values=True),
+        }
+        cells.append((i, touches, r0, c0, crop))
+        if not touches:  # stroke width from grey ink mass, on cells drawn all round
+            near = ndimage.distance_transform_edt(~crop["cell"]) <= 2 * half + 1.5
+            reg = ndimage.binary_fill_holes(crop["cell"] | (crop["ink"] & near))
+            w = stroke_width_grey(crop["grey"], reg, ndimage.distance_transform_edt(reg), half)
+            if w:
+                widths.append(w)
+    width = float(np.median(widths)) if widths else 2 * (half - 0.5)
+    out = []
+    for i, touches, r0, c0, crop in cells:
+        z = _zoom_for(crop["grey"].shape)
+        g_z = ndimage.zoom(crop["grey"].astype(np.float32), z, order=1, grid_mode=True, mode="nearest")
+        loop = _loop_around(
+            g_z,
+            crop["cell"],
+            ndimage.binary_dilation(crop["bridged"]),
+            threshold,
+            width,
+            crop["beyond"] if touches else None,
+            z,
+        )
+        del g_z
+        if loop is None:
+            continue
+        # Paper just across the stroke around this cell: which cells border it.
+        across = ndimage.binary_dilation(crop["cell"], iterations=int(np.ceil(width)) + 2)
+        around = set(np.unique(crop["labels"][across & ~crop["ink"] & ~crop["cell"]])) - {0}
+        flags = []
+        if touches:
+            flags.append(
+                "closed by the sheet border: an edge runs along the image edge; its position "
+                "comes from the scan's crop, not from the drawing"
+            )
+        out.append(
+            {
+                "cell": int(i),
+                # Crop (row, col) -> sheet px; _to_sheet expects a 1 px pad on the crop.
+                "outline_px": _to_sheet(loop, r0 + 1, c0 + 1, z).tolist(),
+                "stroke_px": width,
+                "around": around,
+                "flags": flags,
+            }
+        )
+    loops = {o["cell"]: np.asarray(o["outline_px"]) for o in out}
+    for o in out:
+        around = o.pop("around")
+        o["inside_of"] = None
+        if not o["flags"] and len(around) == 1:
+            (j,) = around
+            if j in loops and measure.points_in_poly(loops[o["cell"]][:1], loops[j])[0]:
+                o["inside_of"] = int(j)
+    return out
