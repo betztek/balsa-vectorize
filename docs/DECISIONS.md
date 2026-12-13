@@ -349,3 +349,18 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Real scan (Caudron formers, private repo): auto picks 0.11–0.2 mm, segments drop 2–4x,
   and the stringer boxes on F-4, F-5 and F-7 now fit as three straight sides.
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Flag gaps where the outline turns
+
+- Question: a notch or corner inside a bridged gap is lost without a trace (former F2,
+  old-print: 5 of 15 cut notches missed). Decision: `bv trace --fit` flags each bridged
+  gap whose trusted outline 1.5 mm (1/16 in) either side points in directions more than
+  17.5 deg apart (half the corner angle): "gap at [x, y] where the outline turns N deg".
+  A person or Claude looks there; the tool doesn't guess what hid in it.
+- Synthetic: squares with a gap on a corner (flagged) and mid-edge (not), a 30 mm circle
+  (not); one bridge reported from both ends flags once. F2 old-print seeds 1-5: every
+  missed cut notch has a flag within 3 mm. Drawn as signs, 2 of 3 misses are flagged:
+  the third's break sat where the box wall carries the line on, so nothing was bridged.
+- Cost: small parts with many breaks get several flags (F2 seed 1: 5); the sample sheet's
+  larger parts get 0–2 per sheet.
+- Status: Claude, owner review pending.

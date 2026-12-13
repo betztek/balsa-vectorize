@@ -144,7 +144,7 @@ def _trace(args):
     else:
         outlines = trace_sheet(grey, dpi=dpi)
     if args.fit:
-        from balsa_vectorize.fit import drawing_tolerance, fit_outline
+        from balsa_vectorize.fit import drawing_tolerance, fit_outline, gap_flags
         from balsa_vectorize.holes import fit_hole
 
         if not args.transform:
@@ -166,6 +166,7 @@ def _trace(args):
             tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
             o["fit_tol_mm"] = tol
             o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted)
+            o["flags"] = o["flags"] + gap_flags(pts, [to_mm(b) for b in o.get("bridges_px", [])])
             fitted = [fit_hole(to_mm(h)) for h in o.get("holes_px", [])]
             o["holes"] = [h for h in fitted if h["type"] == "hole"]
             hole_flags = [h["message"] for h in fitted if h["type"] == "flag"]

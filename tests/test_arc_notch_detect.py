@@ -3,6 +3,7 @@ the arc, as old plans draw stringer notches). Expected values: former F2's defin
 three 1/16 in stringer notches on its r = 30 mm top arc, 1.5875 mm deep."""
 
 import json
+import re
 
 import numpy as np
 import pytest
@@ -10,7 +11,7 @@ import yaml
 from PIL import Image
 
 from balsa_vectorize.degrade import Degrade
-from balsa_vectorize.fit import fit_outline
+from balsa_vectorize.fit import fit_outline, gap_flags
 from balsa_vectorize.geometry import flatten
 from balsa_vectorize.metrics import compare_notches, distances_to, resample
 from balsa_vectorize.notch import detect_notches
@@ -90,10 +91,13 @@ def traced(tmp_path, signs, preset="clean", seed=0):
     pts = np.asarray(o["outline_px"]) @ t[:, :2].T + t[:, 2]
     unt = [q for b in o["bridges_px"] for q in np.asarray(b) @ t[:, :2].T + t[:, 2]]
     plan = yaml.safe_load(out["plan"].read_text())
+    bridges = [np.asarray(b) @ t[:, :2].T + t[:, 2] for b in o["bridges_px"]]
     breaks = [b["at"] for b in yaml.safe_load(out["truth"].read_text())["breaks"]] + [
-        np.mean(np.asarray(b) @ t[:, :2].T + t[:, 2], axis=0) for b in o["bridges_px"]
+        b.mean(axis=0) for b in bridges
     ]
-    return fit_outline(pts, untrusted=unt), truth, plan, breaks
+    fitted = fit_outline(pts, untrusted=unt)
+    fitted["gap_flags"] = gap_flags(pts, bridges)
+    return fitted, truth, plan, breaks
 
 
 CASES = [("clean", 0)] + [("old-print", s) for s in (1, 2, 3, 4, 5)]
@@ -106,6 +110,11 @@ def test_traced_arc_notches_match_truth(tmp_path, preset, seed):
     found = detect_notches(fitted, plan)
     report = check(found, truth, tol, tol, 2 * tol, breaks)
     assert report["pairs"], report  # each case finds at least one
+    # Each miss comes with a flag on the gap that hid it.
+    at = [np.array(json.loads(re.search(r"gap at (\[[^\]]*\])", g).group(1)))
+          for g in fitted["gap_flags"]]
+    for m in report["missing"]:
+        assert any(np.hypot(*(a - m["centre"])) <= HIDDEN_MM for a in at), (m, at)
     if preset == "clean":
         on_arc(found)
 

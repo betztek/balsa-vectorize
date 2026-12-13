@@ -210,3 +210,16 @@ def test_trace_rejects_a_bad_tolerance(tmp_path):
     result = run_cli("trace", str(tmp_path / "x.png"), "--fit", "--tol", "-1")
     assert result.returncode == 2
     assert json.loads(result.stdout)["error"]["code"] == "bad_arguments"
+
+
+def test_trace_fit_flags_gaps_where_the_outline_turns(tmp_path):
+    from balsa_vectorize.degrade import Degrade
+    from balsa_vectorize.synth import write_former_plan
+
+    out = write_former_plan(tmp_path, degrade=Degrade.preset("old-print"), seed=3)
+    part = json.loads(out["parts"][0].read_text())
+    result = run_cli("trace", str(out["sheet"]), "--fit", "--transform",
+                     json.dumps(part["provenance"]["transform"]))
+    assert result.returncode == 0, result.stderr
+    (o,) = json.loads(result.stdout)["outlines"]
+    assert any(f.startswith("gap at ") for f in o["flags"]), o["flags"]

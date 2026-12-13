@@ -413,6 +413,37 @@ def drawing_tolerance(poly, untrusted=()):
     return min(max(AUTO_K * rms, TOL_MM), AUTO_MAX_MM)
 
 
+def gap_flags(poly, bridges):
+    """Flags for bridged gaps where the outline turns: the trusted outline LEAD_MM either
+    side of the gap's untrusted zone points in directions more than CORNER_DEG / 2 apart.
+    A corner or a notch may hide in such a gap; its shape there is the tracer's guess."""
+    bridges = [np.asarray(b, float) for b in bridges if len(b)]
+    p, step, trust = _prepare(poly, [q for b in bridges for q in b])
+    n, lead = len(p), round(LEAD_MM / step)
+    flags, seen = [], []
+    for b in bridges:
+        centre = b.mean(axis=0)
+        if any(np.hypot(*(centre - c)) < 0.1 for c in seen):
+            continue  # the tracer can report one bridge twice, once from each end
+        seen.append(centre)
+        k = int(np.argmin(np.hypot(*(p - centre).T)))
+        i0, i1 = k, k
+        while not trust[i0 % n] and k - i0 < n:
+            i0 -= 1
+        while not trust[i1 % n] and i1 - k < n:
+            i1 += 1
+        before = p[[(i0 - m) % n for m in range(lead)][::-1]]
+        after = p[[(i1 + m) % n for m in range(lead)]]
+        d0, d1 = before[-1] - before[0], after[-1] - after[0]
+        angle = math.degrees(abs(math.atan2(_cross(d0, d1), float(d0 @ d1))))
+        if angle > CORNER_DEG / 2:
+            flags.append(
+                f"gap at {np.round(centre, 1).tolist()} where the outline turns {angle:.0f} deg: "
+                "shape there is the tracer's guess (a corner or notch may hide in it)"
+            )
+    return flags
+
+
 def fit_outline(poly, tol=TOL_MM, untrusted=()):
     """Closed polyline in part mm -> {"start": [x, y], "segments": [...]}, counterclockwise.
     `tol`: how far a fitted segment may stray from the polyline, mm. `untrusted`: points
