@@ -79,7 +79,7 @@ def make_part(trace, plan, region_id, crop=None, index=None):
     if crop is not None:
         to_part = to_part @ np.linalg.inv(_affine(crop["crop_px_to_sheet_px"]))
     box = region.get("box_px") or region.get("box_mm")
-    flags = flags + list(traced.get("flags", []))
+    flags = list(region.get("flags", [])) + flags + list(traced.get("flags", []))
     flags.append("origin: bounding box lower-left corner, x and y as traced (y up)")
     if part["grain_deg"] is None:
         flags.append("grain direction not set")

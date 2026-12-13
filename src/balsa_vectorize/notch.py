@@ -300,7 +300,24 @@ def detect_notches(outline, plan, signs=False):
             f"{count} notch(es) fit both {mid} and {other} (same size); took {mid} (a strip "
             "wins a tie). Check which the plan means"
         )
+    start, new, notches = _off_seam(start, new, notches)
     return {"outline": {"start": start, "segments": new}, "notches": notches, "flags": flags}
+
+
+def _off_seam(start, segs, notches):
+    """Start the outline at a vertex with no notch on either side. A notch on the first or
+    last edge may need to cut into the edge across the start (a mouth at a kink), which
+    rendering can't do."""
+    n = len(segs)
+    busy = {f["edge"] for f in notches}
+    if not busy & {0, n - 1}:
+        return start, segs, notches
+    j = next((j for j in range(1, n) if not busy & {j - 1, j}), None)
+    if j is None:
+        return start, segs, notches
+    new_start = list(segs[j - 1]["to"])
+    moved = [{**f, "edge": (f["edge"] - j) % n} for f in notches]
+    return new_start, segs[j:] + segs[:j], moved
 
 
 def _cross(a, b):

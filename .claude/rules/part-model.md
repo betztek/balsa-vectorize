@@ -43,7 +43,7 @@ swaps) depend on this.
   [−sin a, cos a]] (positive = counterclockwise on screen), K(s) = [[1, tan s], [0, 1]],
   S = per-axis scale.
 - `regions`: where each part is drawn, before it is traced: `{id, label, sheet, box_px |
-  box_mm, material, qty}`. Claude's segmentation (a judgment, not a measurement); the
+  box_mm, material, qty, flags?}` (`flags` carry into the traced part file). Claude's segmentation (a judgment, not a measurement); the
   input for `bv crop` and the tracer. `material` may be the plan's wording until
   `materials` exists.
 - `materials`: `{id, kind (sheet|strip|ply), nominal_thickness_mm, measured_thickness_mm?,

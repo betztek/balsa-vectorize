@@ -28,7 +28,7 @@ def r1(tmp_path):
     plan = yaml.safe_load(plan_path.read_text())
     plan["regions"] = [
         {"id": "r1", "label": "R1", "sheet": "sheet1", "box_px": [0, 0, 2008, 449],
-         "material": "balsa-1-16", "qty": 4}
+         "material": "balsa-1-16", "qty": 4, "flags": ["qty from the parts list"]}
     ]
     plan_path.write_text(yaml.safe_dump(plan))
     truth = json.loads((tmp_path / "parts" / "r1.json").read_text())
@@ -50,6 +50,7 @@ def check_against_truth(tmp_path, plan_path, truth, part_file):
     assert part["provenance"]["sheet"] == "sheet1"
     assert part["provenance"]["crop_px"] == [0, 0, 2008, 449]
     assert any("origin" in f for f in part["flags"])
+    assert part["flags"][0] == "qty from the parts list"  # the region's own flags come first
     # R1's frame is its bounding box's lower-left corner (flat bottom, LE at x 0), so the
     # default origin reproduces the truth without registering.
     result = run_cli("compare", "--plan", str(plan_path), "--truth",
@@ -73,6 +74,7 @@ def test_make_part_from_a_whole_sheet_trace_puts_the_origin_at_the_box_corner(r1
     shifted = [[t[0][0], t[0][1], t[0][2] + 7.0], [t[1][0], t[1][1], t[1][2] - 3.0]]
     traced = tmp_path / "trace.json"
     traced.write_text(trace(tmp_path / "sheets" / "sheet1.png", shifted, plan_path))
+    assert "transform" in json.loads(traced.read_text())
     out = tmp_path / "traced-parts"
     result = run_cli("make-part", str(traced), "--plan", str(plan_path), "--region", "r1",
                      "--out", str(out))
