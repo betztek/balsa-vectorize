@@ -66,9 +66,13 @@ def holes(part):
 
 
 def hole_polylines(part):
-    """Circular holes flattened to closed polylines (two CCW half arcs each), part mm."""
+    """Holes flattened to closed polylines, part mm: a circle as two CCW half arcs, a
+    shaped hole as its outline."""
     out = []
     for h in holes(part):
+        if "outline" in h:
+            out.append(flatten(h["outline"]["start"], h["outline"]["segments"]))
+            continue
         cx, cy = h["centre"]
         r = h["diameter_mm"] / 2
         segs = [
@@ -95,17 +99,21 @@ def transform_part(part, matrix):
     def move(p):
         return [a * p[0] + b * p[1] + c, d * p[0] + e * p[1] + f]
 
+    def move_outline(outline):
+        outline["start"] = move(outline["start"])
+        for seg in outline["segments"]:
+            for key in ("to", "c1", "c2"):
+                if key in seg:
+                    seg[key] = move(seg[key])
+            if "radius" in seg:
+                seg["radius"] *= k
+
     out = copy.deepcopy(part)
-    outline = out["outline"]
-    outline["start"] = move(outline["start"])
-    for seg in outline["segments"]:
-        for key in ("to", "c1", "c2"):
-            if key in seg:
-                seg[key] = move(seg[key])
-        if "radius" in seg:
-            seg["radius"] *= k
+    move_outline(out["outline"])
     for feat in out.get("features", []):
-        if feat["type"] == "hole":
+        if feat["type"] == "hole" and "outline" in feat:
+            move_outline(feat["outline"])
+        elif feat["type"] == "hole":
             feat["centre"] = move(feat["centre"])
             feat["diameter_mm"] *= k
         elif feat["type"] == "notch":

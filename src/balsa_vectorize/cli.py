@@ -141,10 +141,58 @@ def build_parser():
     mc.add_argument("sheet", help="sheet image (PNG/JPEG)")
     mc.add_argument("--box", required=True, help="u0,v0,u1,v1 in sheet px round the circle")
     mc.add_argument("--diameter-mm", type=float, help="stated diameter: adds 2 references")
-    mc.add_argument("--edge", default="center", choices=["center", "outer"],
-                    help="which edge of the rim the stated diameter is to")
+    mc.add_argument(
+        "--edge",
+        default="center",
+        choices=["center", "outer"],
+        help="which edge of the rim the stated diameter is to",
+    )
     mc.add_argument("--label", default="circle", help="reference label")
+    imp = sub.add_parser(
+        "import-dxf", help="read a third-party DXF into reference part files (part-model.md)"
+    )
+    imp.add_argument("dxf", help="DXF file to read")
+    imp.add_argument("--out", required=True, help="directory for the part files")
+    imp.add_argument("--units", help="drawing units when the file has no $INSUNITS (in, mm, ...)")
+    imp.add_argument("--tol-mm", type=float, default=0.05, help="gap closed when chaining (mm)")
+    imp.add_argument("--prefix", default="p", help="part id prefix (default p)")
+    imp.add_argument(
+        "--bridge-mm", type=float, default=0.0, help="bridge holding tabs up to this long (mm)"
+    )
+    imp.add_argument(
+        "--sheet-border",
+        action="store_true",
+        help="drop outermost rectangles that hold parts (parts-sheet edges)",
+    )
     return parser
+
+
+def _import_dxf(args):
+    from pathlib import Path
+
+    from balsa_vectorize.dxf_import import DxfImportError, import_dxf
+
+    try:
+        result = import_dxf(
+            Path(args.dxf),
+            units=args.units,
+            tol_mm=args.tol_mm,
+            prefix=args.prefix,
+            sheet_border=args.sheet_border,
+            bridge_mm=args.bridge_mm,
+        )
+    except DxfImportError as exc:
+        _emit({"error": {"code": exc.code, "message": str(exc)}})
+        return 1
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for part in result["parts"]:
+        (out / f"{part['id']}.json").write_text(json.dumps(part, indent=2) + "\n")
+    report = dict(result, parts=[p["id"] for p in result["parts"]])
+    report["holes"] = sum(f["type"] == "hole" for p in result["parts"] for f in p["features"])
+    report["labels"] = {p["id"]: p["label"] for p in result["parts"] if p["label"]}
+    report["out"] = str(out)
+    _emit(report)
 
 
 def _compare(args):
@@ -268,8 +316,15 @@ def _measure_circle(args):
     from balsa_vectorize.measure import MeasureError, measure_circle
 
     try:
-        _emit(measure_circle(args.sheet, _floats(args.box, 4, "box"),
-                             diameter_mm=args.diameter_mm, edge=args.edge, label=args.label))
+        _emit(
+            measure_circle(
+                args.sheet,
+                _floats(args.box, 4, "box"),
+                diameter_mm=args.diameter_mm,
+                edge=args.edge,
+                label=args.label,
+            )
+        )
     except ValueError as e:
         _emit({"error": {"code": "bad_arguments", "message": str(e)}})
         return 2
@@ -309,8 +364,16 @@ def _crop(args):
     try:
         box = _floats(args.box, 4, "box")
         scale = _floats(args.mm_per_px, 2, "mm-per-px")
-        _emit(crop(args.sheet, box, scale, args.out, rotation_deg=args.rotation_deg,
-                   out_mm_per_px=args.out_mm_per_px))
+        _emit(
+            crop(
+                args.sheet,
+                box,
+                scale,
+                args.out,
+                rotation_deg=args.rotation_deg,
+                out_mm_per_px=args.out_mm_per_px,
+            )
+        )
     except ValueError as e:
         _emit({"error": {"code": "bad_arguments", "message": str(e)}})
         return 2
@@ -330,8 +393,7 @@ def _calibrate(args):
         _emit({"error": {"code": "not_found", "message": f"no such file: {path}"}})
         return 1
     data = json.loads(path.read_text())
-    rotation = args.rotation_deg if args.rotation_deg is not None else data.get(
-        "rotation_deg", 0.0)
+    rotation = args.rotation_deg if args.rotation_deg is not None else data.get("rotation_deg", 0.0)
     try:
         _emit(fit(data["references"], rotation_deg=rotation))
     except CalibrationError as e:
@@ -368,6 +430,8 @@ def main(argv=None):
         return 0
     if args.command in ("synth-rib", "synth-sheet", "synth-printwood"):
         return _synth_rib(args)
+    if args.command == "import-dxf":
+        return _import_dxf(args)
     if args.command == "trace":
         return _trace(args)
     if args.command == "compare":

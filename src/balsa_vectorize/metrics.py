@@ -104,9 +104,19 @@ def compare_notches(traced_part, truth_part, plan, max_pair_mm=MAX_PAIR_MM):
 
 
 def compare_holes(traced_part, truth_part, max_pair_mm=MAX_PAIR_MM):
-    """Pair circular holes by nearest centre; report centre distance and diameter error."""
-    traced, truth = holes(traced_part), holes(truth_part)
+    """Pair circular holes by nearest centre; report centre distance and diameter error.
+    Shaped holes (an `outline`, from imported parts) are not paired yet, only counted
+    under `shaped` when there are any."""
+
+    def circles(part):
+        return [h for h in holes(part) if "outline" not in h]
+
+    traced, truth = circles(traced_part), circles(truth_part)
     pairs, extra, missing = _pair(traced, truth, max_pair_mm)
+    shaped = {
+        "traced": len(holes(traced_part)) - len(traced),
+        "truth": len(holes(truth_part)) - len(truth),
+    }
     report = [
         {
             "truth": j,
@@ -116,7 +126,10 @@ def compare_holes(traced_part, truth_part, max_pair_mm=MAX_PAIR_MM):
         }
         for i, j, dist in pairs
     ]
-    return {"pairs": report, "missing": missing, "extra": extra}
+    out = {"pairs": report, "missing": missing, "extra": extra}
+    if any(shaped.values()):
+        out["shaped"] = shaped
+    return out
 
 
 def _similarity(a, b, scale):

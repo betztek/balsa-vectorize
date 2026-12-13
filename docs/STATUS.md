@@ -105,6 +105,11 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-13 DXF import (`bv import-dxf`): a plan's CAD or laser DXF → reference part files
+  (`status: reference`) to compare traced parts against. Lines, arcs, bulged polylines,
+  splines, ellipses, blocks; holes, labels, units from `$INSUNITS` or the caller; holding
+  tabs and parts-sheet edges on request. New dependency: ezdxf (MIT). Tried on three
+  private plans' files: 128, 77 and 147 parts.
 - 2026-12-13 `bv trace --ink <colour> --thicken N` (colour separation, hairlines).
 - 2026-12-13 Dashed stretches of outline close the part.
 - 2026-12-13 Round noses stay curves when the stroke is known (L-29 W1 fit 0.07 mm).

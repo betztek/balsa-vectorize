@@ -9,9 +9,10 @@ description = "Tools for turning scanned balsa plans into laser-ready vector par
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-# Licenses (checked 2026-12-12): Pillow MIT-CMU; PyMuPDF AGPL-3.0 or commercial
+# Licenses (checked 2026-12-12): ezdxf MIT; Pillow MIT-CMU; PyMuPDF AGPL-3.0 or commercial
 # (docs/DECISIONS.md); PyYAML MIT; numpy, scipy, scikit-image BSD-3-Clause.
 dependencies = [
+    "ezdxf>=1.4",
     "numpy>=1.26",
     "pillow>=10",
     "pymupdf>=1.24",
