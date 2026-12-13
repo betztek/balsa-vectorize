@@ -99,6 +99,11 @@ def build_parser():
         help="trace every paper cell on its own (parts sharing lines); all cells returned",
     )
     tr.add_argument(
+        "--fill",
+        action="store_true",
+        help="parts are plain paper on a hatched background, with no outline line",
+    )
+    tr.add_argument(
         "--border",
         action="store_true",
         help="with cells: the image edge closes parts (printwood); flagged",
@@ -388,7 +393,7 @@ def _trace(args):
     import numpy as np
     from PIL import Image
 
-    from balsa_vectorize.trace import ink_image, trace_cells, trace_sheet
+    from balsa_vectorize.trace import ink_image, trace_cells, trace_fill, trace_sheet
 
     image = Image.open(args.image)
     dpi = args.dpi or image.info.get("dpi", (None,))[0]
@@ -397,7 +402,9 @@ def _trace(args):
         return 2
     dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
     grey = ink_image(np.asarray(image.convert("RGB")), args.ink, args.thicken)
-    if args.cells or args.border:
+    if args.fill:
+        outlines = trace_fill(grey, dpi=dpi)
+    elif args.cells or args.border:
         outlines = trace_cells(grey, dpi=dpi, border=args.border)
     else:
         outlines = trace_sheet(grey, dpi=dpi)
@@ -422,6 +429,10 @@ def _trace(args):
             untrusted = [q for b in o.get("bridges_px", []) for q in to_mm(b)]
             pts = to_mm(o["outline_px"])
             tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
+            if args.tol == "auto" and o.get("rounding_px"):
+                # --fill rounds outside corners by rounding_px; don't fit those curves.
+                scale = abs(np.linalg.det(t[:, :2])) ** 0.5
+                tol = max(tol, 0.6 * o["rounding_px"] * scale)
             o["fit_tol_mm"] = tol
             stroke = o["stroke_px"] * abs(np.linalg.det(t[:, :2])) ** 0.5
             o["outline"] = fit_outline(pts, tol=tol, untrusted=untrusted, stroke_mm=stroke)
