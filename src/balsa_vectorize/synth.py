@@ -17,6 +17,8 @@ from balsa_vectorize.degrade import (
     Degrade,
     densify,
     hatch_lines,
+    leader_lines,
+    letter_rings,
     paper_matrix,
     pick_breaks,
     point_at,
@@ -191,7 +193,7 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
         "skew_deg": d.skew_deg,
         "references": [],
     }
-    strokes, hatch, breaks, part_paths = [], [], [], []
+    strokes, hatch, breaks, leaders, letters, part_paths = [], [], [], [], [], []
     for (part, at, _), l in zip(placed, lin, strict=True):
         # Part mm -> sheet px: [u, v] = a @ [x, y] + b
         a = k * m @ l
@@ -230,6 +232,19 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
             breaks += [{"part": part["id"], "at": point_at(pts, s, c)} for c in centres]
             for piece, closed in split_at_breaks(drawn, s, total, centres, d.break_mm):
                 strokes.append((to_px(piece), closed))
+        if d.leaders:
+            pts, s, total = densify(poly)
+            for anchor, line in leader_lines(pts, s, total, d.leaders, d.leader_mm, rng):
+                strokes.append((to_px(line), False))
+                leaders.append({"part": part["id"], "at": anchor, "to": line[1].tolist()})
+        if d.letters:
+            pts, s, total = densify(poly)
+            rings = letter_rings(pts, s, total, d.letters, d.letter_mm, LINE_MM, rng)
+            for anchor, centre, r in rings:
+                a = np.linspace(0, 2 * np.pi, 73)[:-1]
+                ring = np.asarray(centre) + r * np.c_[np.cos(a), np.sin(a)]
+                strokes.append((to_px(ring), True))
+                letters.append({"part": part["id"], "at": anchor, "centre": centre})
         if d.hatch_mm:
             lines = [to_px(line) for line in hatch_lines(poly, d.hatch_mm)]
             hatch.append((to_px(poly), [to_px(h) for h in hole_polys], lines))
@@ -252,6 +267,10 @@ def write_plan(out_dir, meta, placed, dpi=300, degrade=None, seed=0):
     plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
     truth_path = out_dir / "truth.yaml"
     truth = {"seed": seed, "degrade": d.as_dict(), "breaks": breaks}
+    if leaders:
+        truth["leaders"] = leaders
+    if letters:
+        truth["letters"] = letters
     truth_path.write_text(yaml.safe_dump(truth, sort_keys=False))
     return {"plan": plan_path, "sheet": sheet_path, "parts": part_paths, "truth": truth_path}
 

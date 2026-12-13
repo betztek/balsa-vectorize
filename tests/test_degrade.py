@@ -159,3 +159,26 @@ def test_old_print_preset_keeps_the_outline_where_the_truth_says(tmp_path):
             continue  # a break may sit here
         u, v, _ = fwd @ [p[0], p[1], 1.0]
         assert grey(sheet, (u, v)) < 128, p
+
+
+def test_leaders_touch_the_outline_from_outside(tmp_path):
+    from skimage.measure import points_in_poly
+
+    from balsa_vectorize.metrics import distances_to
+    from balsa_vectorize.part import outline_polyline
+    from balsa_vectorize.synth import materials, rib_r1
+
+    out, sheet = make(tmp_path, leaders=4)
+    truth = yaml.safe_load(out["truth"].read_text())
+    assert len(truth["leaders"]) == 4
+    plan = {"materials": materials(), "fit": {"default": {"fit_mm": 0.0, "kerf_mm": 0.0}}}
+    poly = np.asarray(outline_polyline(rib_r1(), plan))
+    to_px, _ = forward(matrix())
+    for lead in truth["leaders"]:
+        at, end = np.array(lead["at"]), np.array(lead["to"])
+        assert distances_to([at], poly)[0] < 0.01  # on the outline
+        mid = (at + end) / 2
+        assert not points_in_poly([mid], poly)[0]  # outside the part
+        assert grey(sheet, to_px(*mid)) < 128  # drawn
+    ats = np.array([lead["at"] for lead in truth["leaders"]])
+    assert min(np.hypot(*(a - b)) for i, a in enumerate(ats) for b in ats[i + 1 :]) >= 3.0

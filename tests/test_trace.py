@@ -39,7 +39,8 @@ def px_to_mm(transform, pts):
 
 def score(out, away_mm=0.0):
     """Contour error of each truth part against its closest traced outline. With away_mm,
-    also the error over samples further than that from every recorded break."""
+    also the error over samples further than that from every recorded break, leader and
+    letter."""
     plan = yaml.safe_load(out["plan"].read_text())
     image = np.asarray(Image.open(out["sheet"]))
     traced = trace_sheet(image)
@@ -53,7 +54,8 @@ def score(out, away_mm=0.0):
         errors[part["id"]] = contour_error(best, truth)
         if away_mm:
             truth_yaml = yaml.safe_load(out["truth"].read_text())
-            breaks = np.array([b["at"] for b in truth_yaml["breaks"] if b["part"] == part["id"]])
+            marks = truth_yaml["breaks"] + truth_yaml.get("leaders", []) + truth_yaml.get("letters", [])
+            breaks = np.array([b["at"] for b in marks if b["part"] == part["id"]])
             d = []
             for a, b in [(best, truth), (truth, best)]:
                 s = resample(a)
@@ -119,3 +121,42 @@ def test_part_cut_off_by_the_image_edge_is_flagged(tmp_path):
     v_max = max(v for _, v in whole["outline_px"])
     (cut,) = trace_sheet(image[: int(v_max) + 1])  # through the bottom stroke
     assert any("image edge" in f for f in cut["flags"])
+
+
+@pytest.mark.parametrize("writer", [write_rib_plan, write_sample_sheet], ids=["rib", "sheet"])
+@pytest.mark.parametrize("preset, seed", [("clean", 0), ("old-print", 1), ("old-print", 2)])
+def test_lines_touching_an_outline_from_outside_are_not_part_of_it(
+    tmp_path, writer, preset, seed
+):
+    """Leader lines (and text strokes, the same thing to the tracer) touch real outlines.
+    Same limits as without them."""
+    import dataclasses
+
+    out = writer(tmp_path, degrade=dataclasses.replace(Degrade.preset(preset), leaders=4), seed=seed)
+    _, errors = score(out, away_mm=1.5)
+    for part_id, e in errors.items():
+        if preset == "clean":
+            assert e["max_mm"] <= 0.15, (part_id, e)
+        else:
+            assert e["max_mm"] <= 1.0, (part_id, e)
+            assert e["away"]["max_mm"] <= 0.3, (part_id, e)
+
+
+@pytest.mark.parametrize("writer", [write_rib_plan, write_sample_sheet], ids=["rib", "sheet"])
+@pytest.mark.parametrize("preset, seed", [("clean", 0), ("old-print", 1)])
+def test_letters_touching_an_outline_are_not_part_of_it(tmp_path, writer, preset, seed):
+    """A label's letter joined to the outline: its counter must not count as the part's
+    inside (the counter would hold the letter on). Away from letters, same limits as
+    without them. At a junction up to 1.5 px of the letter's ink stays on the stroke's
+    outer edge (0.13 mm at 300 dpi) on top of binarization (0.085 mm): 0.25 mm."""
+    import dataclasses
+
+    out = writer(tmp_path, degrade=dataclasses.replace(Degrade.preset(preset), letters=3), seed=seed)
+    _, errors = score(out, away_mm=1.5)
+    for part_id, e in errors.items():
+        if preset == "clean":
+            assert e["max_mm"] <= 0.25, (part_id, e)
+            assert e["away"]["max_mm"] <= 0.15, (part_id, e)
+        else:
+            assert e["max_mm"] <= 1.0, (part_id, e)
+            assert e["away"]["max_mm"] <= 0.3, (part_id, e)

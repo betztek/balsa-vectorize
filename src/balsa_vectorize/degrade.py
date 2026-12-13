@@ -22,6 +22,10 @@ class Degrade:
     break_mm: float = 1.0
     hatch_mm: float = 0.0  # 45 degree hatching inside the part, this far apart; 0 = none
     hatch_line_mm: float = 0.15
+    leaders: int = 0  # annotation lines touching each outline from outside
+    leader_mm: float = 8.0
+    letters: int = 0  # "O"s touching each outline from outside (a label's letter)
+    letter_mm: float = 2.0  # the O's outer diameter, ink included
     paper: float = 255.0  # grey levels
     ink: float = 0.0
     gradient: float = 0.0  # paper grey change from left edge to right edge
@@ -128,6 +132,60 @@ def split_at_breaks(pts, s, total, centres, length):
 
 def point_at(pts, s, c):
     return [float(np.interp(c, s, pts[:, 0])), float(np.interp(c, s, pts[:, 1]))]
+
+
+def leader_lines(pts, s, total, n, length, rng, tries=200):
+    """n straight lines, each touching the closed CCW outline `pts` from outside at a
+    random point and leaving at 30 to 150 degrees to the edge, clear of the part beyond
+    their first 2 mm and at least 3 mm from each other. Returns [(anchor, line)], part mm."""
+    from scipy import spatial
+
+    tree = spatial.cKDTree(pts)
+    out, samples = [], []
+    for _ in range(tries):
+        if len(out) == n:
+            break
+        c = rng.uniform(0, total)
+        anchor = np.array(point_at(pts, s, c))
+        ahead = np.array(point_at(pts, s, (c + 0.2) % total))
+        tangent = (ahead - anchor) / max(np.hypot(*(ahead - anchor)), 1e-12)
+        a = math.radians(rng.uniform(30, 150))  # from the tangent, turning right = outside
+        direction = math.cos(a) * tangent + math.sin(a) * np.array([tangent[1], -tangent[0]])
+        line = np.array([anchor, anchor + length * direction])
+        far = anchor + np.linspace(2.0, length, 40)[:, None] * direction
+        whole = anchor + np.linspace(0.0, length, 60)[:, None] * direction
+        apart = all(spatial.distance.cdist(whole, seen).min() > 3.0 for seen in samples)
+        if tree.query(far)[0].min() > 0.8 and apart:
+            samples.append(whole)
+            out.append((anchor.tolist(), line))
+    return out
+
+
+def letter_rings(pts, s, total, n, diameter, line_mm, rng, tries=200):
+    """n circles (an "O": a letter with a counter) whose ink joins the closed CCW
+    outline `pts` from outside, at random points 3 mm or more apart and clear of the
+    part elsewhere. Circle radius is the stroke centreline's. Returns [(anchor, centre,
+    radius)], part mm."""
+    from scipy import spatial
+
+    tree = spatial.cKDTree(pts)
+    r = (diameter - line_mm) / 2
+    out = []
+    for _ in range(tries):
+        if len(out) == n:
+            break
+        c = rng.uniform(0, total)
+        anchor = np.array(point_at(pts, s, c))
+        ahead = np.array(point_at(pts, s, (c + 0.2) % total))
+        tangent = (ahead - anchor) / max(np.hypot(*(ahead - anchor)), 1e-12)
+        outward = np.array([tangent[1], -tangent[0]])
+        # The O's ink overlaps the outline stroke's by half a line, so they join.
+        centre = anchor + (r + line_mm / 2) * outward
+        clear = tree.query(centre)[0] >= r + line_mm / 2 - 1e-6
+        apart = all(np.hypot(*(anchor - a)) >= 3.0 for a, _, _ in out)
+        if clear and apart:
+            out.append((anchor.tolist(), centre.tolist(), r))
+    return out
 
 
 def hatch_lines(poly, spacing):

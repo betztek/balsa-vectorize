@@ -154,7 +154,42 @@ def stroke_width_grey(grey, region, dist_out, half):
     return mass / length if length > 0 else None
 
 
-def _refined_distance(grey, region, ink, bridged, threshold):
+def trim_attached(region, ink, dist_out, width):
+    """The part without lines that touch its outline from outside (leaders, text).
+
+    The part's inside is its paper past the outline stroke (ink isn't used: next to a
+    leader the stroke's own distance from outside is raised). Pieces of region more than
+    a stroke width (+1.5 px) from the inside are dropped when they reach well past it.
+    Returns (trimmed region, dropped pixels)."""
+    inside = region & ~ink & (dist_out > width + 1)
+    # The inside grows from the widest paper across ink up to one stroke thick:
+    # hatching and a hole's stroke are crossed; a letter's counter (the hole in O, B, 8)
+    # sits behind the outline stroke and a letter stroke, so a label stays outside.
+    labels, n = ndimage.label(inside)
+    if n:
+        ids = np.arange(1, n + 1)
+        wide = np.asarray(ndimage.maximum(ndimage.distance_transform_edt(inside), labels, ids))
+        keep = ids == ids[np.argmax(wide)]
+        for _ in range(50):
+            gap = ndimage.distance_transform_edt(~np.isin(labels, ids[keep]))
+            near = np.asarray(ndimage.minimum(gap, labels, ids)) <= width + 1.5
+            if (near & ~keep).sum() == 0:
+                break
+            keep |= near
+        inside = np.isin(labels, ids[keep])
+    if not inside.any():
+        return region, np.zeros_like(region)
+    d_in = ndimage.distance_transform_edt(~inside)
+    beyond = region & (d_in > width + 1.5)
+    # A convex corner's stroke reaches up to sqrt 2 x (width + 1) from the inside; only
+    # pieces reaching further than that are attached lines.
+    labels, _ = ndimage.label(beyond, structure=np.ones((3, 3)))
+    attached = np.unique(labels[beyond & (d_in > 1.5 * (width + 1) + 1)])
+    trimmed = ndimage.binary_fill_holes(region & ~np.isin(labels, attached[attached > 0]))
+    return trimmed, region & ~trimmed
+
+
+def _refined_distance(grey, region, ink, bridged, threshold, dropped=None):
     """Distance from outside, in px, at ZOOM x resolution: the grey crop is upsampled
     bilinearly (pixel areas aligned) and split at the same threshold, so edges fall where
     pixels are half covered instead of on whole-pixel boundaries. Bridges are kept."""
@@ -167,6 +202,8 @@ def _refined_distance(grey, region, ink, bridged, threshold):
     ink_z = (g < threshold) | np.kron(bridges, block)
     inside = ~_from_edge(~ink_z) & np.kron(ndimage.binary_dilation(region, iterations=2), block)
     inside |= np.kron(ndimage.binary_erosion(region, iterations=2), block)
+    if dropped is not None:
+        inside &= ~np.kron(dropped, block)
     return ndimage.distance_transform_edt(inside) / z
 
 
@@ -233,6 +270,8 @@ def trace_sheet(image, dpi=300):
         width = stroke_width_grey(grey, reg, dist_out, half)
         if width is None:
             width = 2 * (half - 0.5)
+        reg, dropped = trim_attached(reg, np.pad(ink[r0:r1, c0:c1], 1), dist_out, width)
+        dist_out = ndimage.distance_transform_edt(reg)
         crop = (slice(r0, r1), slice(c0, c1))
         fine = _refined_distance(
             np.pad(np.asarray(image, dtype=float)[crop], 1, mode="constant", constant_values=255),
@@ -240,6 +279,7 @@ def trace_sheet(image, dpi=300):
             np.pad(raw[crop], 1),
             np.pad(ink[crop], 1),
             threshold,
+            dropped,
         )
         # EDT measures to sub-pixel centres: + half a sub-pixel.
         contours = measure.find_contours(fine, width / 2 + 0.5 / ZOOM)

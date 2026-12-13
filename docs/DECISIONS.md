@@ -223,7 +223,28 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   edge. (2) Reference parts come in another pose: `bv compare --register [--scale]` aligns
   first (closest-point ICP from 24 angles, mirrored and not; scale fitted only after the
   rigid fit, since a cold-start scale fit shrinks).
-- Found, not fixed: text or leader lines touching an outline from outside become part of
-  it (a label under a former bulged its outline). Kit printwood sheets leave edges on the
-  sheet border undrawn, so those parts aren't closed shapes. Both are in STATUS.
+- Found: text or leader lines touching an outline from outside become part of it (a label
+  under a former bulged its outline); fixed in the next entry. Kit printwood sheets leave edges on the
+  sheet border undrawn, so those parts aren't closed shapes; in STATUS.
+- Status: Claude, owner review pending.
+
+## 2026-12-12 Lines and letters touching an outline
+
+- Question: how to keep leader lines and label text that touch an outline from outside
+  out of the part? (Found on the real plan: a label under a former bulged its outline.)
+- Decision: find the part's inside (its paper past the outline stroke), grown from the
+  widest paper across ink no thicker than one stroke (+1.5 px), so hatching and a hole's
+  stroke are crossed but a letter's counter, behind the outline stroke and a letter
+  stroke, is not. Pieces of the part further than a stroke (+1.5 px) from the inside that
+  reach past a convex corner's reach (1.5 × (stroke + 1 px) + 1 px) are dropped; anything
+  they enclosed is dropped with them, anything the outline encloses is kept.
+- Synthetic test data: `Degrade.leaders` (lines touching at 30–150°) and `Degrade.letters`
+  (an "O" overlapping the outline stroke). Limits: as without them, except within 1.5 mm
+  of a letter: 0.25 mm clean (up to 1.5 px of the letter stays on the stroke edge).
+  Mutation checks: without trimming 6 of 10 tests fail; counting all paper as inside
+  fails all 4 letter tests.
+- Known limits: a letter whose strokes are much thinner than the outline's can still be
+  crossed into; leader lines that cross each other next to an outline enclose paper and
+  stay. Real plan after the fix: the label is gone; other parts unchanged or better
+  (a former crossed by a leader: max 0.16 → 0.10 mm vs CAD).
 - Status: Claude, owner review pending.
