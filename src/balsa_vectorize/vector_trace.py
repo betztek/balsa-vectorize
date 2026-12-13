@@ -100,7 +100,7 @@ def _chained_parts(pieces, widths, box_mm, join_mm):
 GRID_MM = 0.01  # faces: path points are snapped to this grid (page mm) before noding
 
 
-def _face_parts(pieces, widths, box_mm):
+def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM):
     """Parts as the faces of the noded path network: lines crossing a part, T-junctions and
     duplicate strokes split it into faces instead of breaking the chaining. Faces that are a
     hole in another face are its holes."""
@@ -118,7 +118,24 @@ def _face_parts(pieces, widths, box_mm):
             pts.append(tuple(start))
         if len(pts) >= 2:
             lines.append(LineString(pts))
-    net = unary_union(shapely.set_precision(MultiLineString(lines), GRID_MM))
+    # Close small gaps: a line end within join_mm of another line gets a short connector
+    # to the nearest point on it (CAD joints that miss by a few hundredths of a mm).
+    from shapely.geometry import Point
+
+    bridges = []
+    for i, ln in enumerate(lines):
+        for end in (Point(ln.coords[0]), Point(ln.coords[-1])):
+            best = None
+            for j, other in enumerate(lines):
+                if j == i:
+                    continue
+                d = other.distance(end)
+                if 0 < d <= join_mm and (best is None or d < best[0]):
+                    best = (d, other)
+            if best is not None:
+                q = best[1].interpolate(best[1].project(end))
+                bridges.append(LineString([end, q]))
+    net = unary_union(shapely.set_precision(MultiLineString(lines + bridges), GRID_MM))
     faces = [f for f in polygonize(net) if f.area > 0]
     x0, y0, x1, y1 = box_mm
     tol = GRID_MM * 2
@@ -162,7 +179,7 @@ def trace_vector(pdf, page, box_mm, scale=1.0, plan=None, tol=TOL_MM, join_mm=JO
         pieces.append((tuple(p["start"]), p["segments"], bool(p.get("closed")), f"p{k}", None))
         widths[f"p{k}"] = p.get("width_mm") or 0.0
     if faces:
-        parts, info = _face_parts(pieces, widths, box_mm)
+        parts, info = _face_parts(pieces, widths, box_mm, join_mm)
     else:
         parts, info = _chained_parts(pieces, widths, box_mm, join_mm)
     if not parts:

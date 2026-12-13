@@ -18,10 +18,9 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    waits for that scale question (private note).
 2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
    boxes' meaning is settled: notches to cut, or spar positions only.
-3. Lines across a part (RF4 W1/W2 sheeting edge; Topsy ribs' TE-stock line and spar-slot
-   box, with T-junctions and duplicate paths): `bv trace-vector` chains them into the wrong
-   loops. Needs a planar split of the paths into faces, then Claude picks the faces that make
-   the part. Unblocks RF4 W1/W2 and Topsy W1–W5 (vector truth for the rough-scan test).
+3. Lines across a part: `bv trace-vector --faces` (2026-12-13) closes Topsy's ribs. Still
+   open: a line inside a part that meets the outline only in places (RF4 W1/W2 sheeting:
+   the designer cuts inside it). Needs "trace the inner line" or an inward offset rule.
 4. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
@@ -77,8 +76,8 @@ fits (owner, 2026-12-11). Order:
 - [x] Vector plans to parts (2026-12-13): `bv trace-vector` (paths in a box → chained loops →
       fitted outline, notches, holes; `--ink`, `--inner flag`). Fournier RF4 ribs within
       0.04 mm mean of the designer's laser file.
-- [ ] Vector parts whose drawing has a line across them (RF4 W1, W2: sheeting edge splits
-      the outline into loops).
+- [x] Vector parts with lines across them (2026-12-13): `--faces` (Shapely noding and
+      polygonize). Inner lines that only partly meet the outline still open (RF4 W1, W2).
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig. DXF export done (2026-12-13,
       `bv export-dxf`); waits on a rib part file and the owner's test import and cut.
