@@ -497,3 +497,22 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   be half a part. Regions hold Claude's segmentation (label, box, material, qty) and feed
   `bv crop` and the tracer. First use: balsa-plans Caudron formers and L-29 ribs.
 - Status: Claude, owner review pending.
+
+## 2026-12-13 Laser DXF: which version, units and entities?
+
+- Question: what DXF does the owner's laser software (RDWorks) read correctly? No source
+  found for RDWorks' supported entities. Its DXF unit is a setting under Config >
+  Import/Export, and a mismatch scales parts by 25.4 (Thunder Laser support article "Why
+  does the graphic size that imported to RDWorks different from its original size").
+- Options: (A) R12 LINE/ARC only; (B) R2000, one closed LWPOLYLINE per loop, arcs as
+  bulges; (C) B by default, A on request.
+- Decision: C. `bv export-dxf` writes R2000 with `$INSUNITS` 4 (mm) on layer CUT; default
+  `--entities polyline`, fallback `--entities lines` (LINE + ARC). Circular holes are
+  CIRCLE. Cubics become chords within `--tol-mm` (default 0.01 mm, ~1/10 of a kerf).
+- Why: a closed loop is one object for the laser's cut order and inside-first rules, and
+  arcs stay exact; loose LINE/ARC is the most widely read form if polylines fail. All
+  assumed until the owner's test import (balsa-plans STATUS → Owner).
+- Also: kerf offset is not implemented; a plan with `kerf_mm` ≠ 0 is refused rather than
+  cut undersize. Parts not `approved` (or synthetic `generated`) need `--draft`. One copy
+  per part; qty and mirror are reported, not laid out (nesting comes later).
+- Status: Claude, owner review pending; the test cut settles the entity choice.

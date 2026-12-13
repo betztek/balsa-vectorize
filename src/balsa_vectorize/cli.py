@@ -148,6 +148,21 @@ def build_parser():
         help="which edge of the rim the stated diameter is to",
     )
     mc.add_argument("--label", default="circle", help="reference label")
+    exp = sub.add_parser("export-dxf", help="write part files to a DXF for the laser (mm)")
+    exp.add_argument("parts", nargs="+", help="part JSON files, laid out left to right")
+    exp.add_argument("--plan", required=True, help="plan.yaml with materials and fit")
+    exp.add_argument("--out", required=True, help="DXF file to write")
+    exp.add_argument(
+        "--entities",
+        choices=["polyline", "lines"],
+        default="polyline",
+        help="one closed LWPOLYLINE per loop (default) or loose LINE and ARC entities",
+    )
+    exp.add_argument("--tol-mm", type=float, default=0.01, help="cubic chord tolerance (mm)")
+    exp.add_argument("--gap-mm", type=float, default=5.0, help="space between parts (mm)")
+    exp.add_argument(
+        "--draft", action="store_true", help="allow parts the owner hasn't approved (test file)"
+    )
     imp = sub.add_parser(
         "import-dxf", help="read a third-party DXF into reference part files (part-model.md)"
     )
@@ -165,6 +180,32 @@ def build_parser():
         help="drop outermost rectangles that hold parts (parts-sheet edges)",
     )
     return parser
+
+
+def _export_dxf(args):
+    from pathlib import Path
+
+    import yaml
+
+    from balsa_vectorize.dxf_export import DxfExportError, export_dxf
+
+    plan = yaml.safe_load(Path(args.plan).read_text())
+    parts = [json.loads(Path(p).read_text()) for p in args.parts]
+    try:
+        report = export_dxf(
+            parts,
+            plan,
+            Path(args.out),
+            entities=args.entities,
+            tol_mm=args.tol_mm,
+            gap_mm=args.gap_mm,
+            draft=args.draft,
+        )
+    except DxfExportError as exc:
+        _emit({"error": {"code": exc.code, "message": str(exc)}})
+        return 1
+    _emit(report)
+    return 0
 
 
 def _import_dxf(args):
@@ -432,6 +473,8 @@ def main(argv=None):
         return _synth_rib(args)
     if args.command == "import-dxf":
         return _import_dxf(args)
+    if args.command == "export-dxf":
+        return _export_dxf(args)
     if args.command == "trace":
         return _trace(args)
     if args.command == "compare":
