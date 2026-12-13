@@ -610,3 +610,32 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Also fixed: a hole drawn as a few straight lines (a square) was fitted as a circle,
   because a circle passes exactly through four corners. Holes are now densified first.
 - Status: Claude, owner review pending.
+
+## 2026-12-13: Joining faces into one part (`--merge`)
+
+- Question: after `--faces`, a rib is several faces (body, LE and TE strips, slot arms
+  split off by the spar box). Which faces make the part?
+- Options: (A) leave it to `--outline N` per face; (B) a rule: the largest face is the
+  body; a face sharing an edge with one of its holes (inside its outline) joins the hole;
+  a face sharing an edge with the body and no larger than `--notch-max-mm` each way is cut
+  as a notch; any other face sharing an edge with the body joins it.
+- Decision: B behind `--merge`, off by default. Whether strips belong to a rib is a
+  per-plan judgment (Topsy: wing ribs yes, tailplane rib no, both checked against the
+  original scan); the flag makes it explicit.
+- Status: Claude, owner review pending.
+
+## 2026-12-13: Paper parts on a hatched background (`bv trace --fill`)
+
+- Question: old Aeromodeller rib templates (Topsy) print each part as plain paper on a
+  diagonal hatch, often with no continuous outline line. How to trace them?
+- Options: (A) blur and threshold (rounded corners, 3 mm error and lost notches in the
+  synthetic test); (B) close the dark pixels with a disk a little over half the hatch
+  gap, then threshold midway between paper and background.
+- Decision: B. The hatch gap is measured from the light pixels in a 1.5 mm band along the
+  crop edge (95th percentile of distance to ink, plus 1 px), since a fixed 0.6 mm left a
+  real scan's hatch open. Outside corners round by that radius, so `--tol auto` is at
+  least 0.6 of it. The edge is the paper side of any drawn line, and parts say so.
+- Limit: paper narrower than about twice the radius is lost (STATUS, Dead ends).
+- Also: raster `--fit` now keeps a hole that is not a circle as a shaped hole, as
+  `trace-vector` and `import-dxf` already do, instead of dropping it with a flag.
+- Status: Claude, owner review pending.
