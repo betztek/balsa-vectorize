@@ -21,7 +21,12 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 3. Lines across a part: `--faces --merge` (2026-12-13) makes Topsy's ribs. Still
    open: a line inside a part that meets the outline only in places (RF4 W1/W2 sheeting:
    the designer cuts inside it). Needs "trace the inner line" or an inward offset rule.
-4. Printwood scans whose lines stop short of the image edge: extend line ends to a
+4. Notches on curved edges: the Mosquito half formers (private repo, D42) carry stringer
+   notches on curved (cubic) edges. The tracer keeps them as outline geometry, but doesn't
+   recognise them as notch features (part-model.md allows notches on lines and arcs only).
+   Needs a part-model change first (notch on a cubic: position along the curve, walls
+   square to the tangent), then the detector.
+5. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
 
