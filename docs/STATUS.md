@@ -18,8 +18,10 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    waits for that scale question (private note).
 2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
    boxes' meaning is settled: notches to cut, or spar positions only.
-3. Thin prongs (Jimmie Allen tip rib: the leading-edge slot's two prongs, about 1 mm
-   wide) trace about 2 mm short at their tips. Synthetic part with a slotted LE first.
+3. Lines across a part (RF4 W1/W2 sheeting edge; Topsy ribs' TE-stock line and spar-slot
+   box, with T-junctions and duplicate paths): `bv trace-vector` chains them into the wrong
+   loops. Needs a planar split of the paths into faces, then Claude picks the faces that make
+   the part. Unblocks RF4 W1/W2 and Topsy W1–W5 (vector truth for the rough-scan test).
 4. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
@@ -114,7 +116,11 @@ After the Phase 1 gate (physical):
 
 ## Dead ends
 
-- (none yet)
+- 2026-12-13 Thin prongs narrower than the drawn line (Jimmie Allen tip rib's slotted
+  leading edge): the ink there is one solid wedge with no paper inside, so a paper-cell
+  tracer can't see the prong tips (traced 2 mm short). Fixing it means tracing the ink's
+  skeleton instead, a different tracer. Not worth it while such parts are rare and the
+  plan ships a parts DXF; flag such parts instead.
 
 ## Done (recent)
 
