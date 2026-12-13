@@ -2,8 +2,9 @@
 
 import math
 
-# Flattening step along a curve, mm. Chord error is far below a 300 dpi pixel (0.085 mm).
-STEP_MM = 0.05
+# Flattening: largest gap between a curve and its chords, mm. Far below a 300 dpi pixel
+# (0.085 mm) and below anything a laser cuts.
+TOL_MM = 0.001
 
 
 def _lerp(a, b, t):
@@ -52,13 +53,20 @@ def segment_points(p0, seg):
         return [end]
     if kind == "cubic":
         c1, c2 = tuple(seg["c1"]), tuple(seg["c2"])
-        n = max(8, math.ceil((_dist(p0, c1) + _dist(c1, c2) + _dist(c2, end)) / STEP_MM))
+        # |B''| <= 6 L with L the larger second difference of the control points, and a chord
+        # over a t-step h strays at most h^2/8 * |B''|: n = sqrt(0.75 L / tol) steps.
+        second = max(
+            math.hypot(p0[0] - 2 * c1[0] + c2[0], p0[1] - 2 * c1[1] + c2[1]),
+            math.hypot(c1[0] - 2 * c2[0] + end[0], c1[1] - 2 * c2[1] + end[1]),
+        )
+        n = max(8, math.ceil(math.sqrt(0.75 * second / TOL_MM)))
         return [cubic_point(p0, c1, c2, end, i / n) for i in range(1, n)] + [end]
     if kind == "arc":
         r = seg["radius"]
         c = arc_center(p0, end, r, seg["ccw"], seg.get("large", False))
         a0, sweep = arc_sweep(p0, end, c, seg["ccw"])
-        n = max(8, math.ceil(abs(sweep) * r / STEP_MM))
+        # A chord of angle a strays r(1 - cos(a/2)) from the arc.
+        n = max(8, math.ceil(abs(sweep) / (2 * math.acos(max(-1.0, 1 - TOL_MM / r)))))
         pts = [
             (c[0] + r * math.cos(a0 + sweep * i / n), c[1] + r * math.sin(a0 + sweep * i / n))
             for i in range(1, n)
@@ -77,10 +85,52 @@ def flatten(start, segments):
     return pts[:-1]
 
 
+def edge_length(p0, seg):
+    """Length of a line or arc edge starting at p0."""
+    if seg["type"] == "line":
+        return _dist(p0, seg["to"])
+    if seg["type"] == "arc":
+        c = arc_center(p0, tuple(seg["to"]), seg["radius"], seg["ccw"], seg["large"])
+        return abs(arc_sweep(p0, tuple(seg["to"]), c, seg["ccw"])[1]) * seg["radius"]
+    raise ValueError(f"notches sit on line or arc edges, not on a {seg['type']}")
+
+
+def edge_frame(p0, seg, s):
+    """Point at arc length s along a line or arc edge from p0, with the unit direction of
+    travel there and the inward normal (left of travel on a CCW outline)."""
+    if seg["type"] == "line":
+        end = tuple(seg["to"])
+        length = _dist(p0, end)
+        t = ((end[0] - p0[0]) / length, (end[1] - p0[1]) / length)
+        point = (p0[0] + t[0] * s, p0[1] + t[1] * s)
+    elif seg["type"] == "arc":
+        r = seg["radius"]
+        c = arc_center(p0, tuple(seg["to"]), r, seg["ccw"], seg["large"])
+        a0, sweep = arc_sweep(p0, tuple(seg["to"]), c, seg["ccw"])
+        sign = 1.0 if sweep > 0 else -1.0
+        a = a0 + sign * s / r
+        point = (c[0] + r * math.cos(a), c[1] + r * math.sin(a))
+        t = (-sign * math.sin(a), sign * math.cos(a))
+    else:
+        raise ValueError(f"notches sit on line or arc edges, not on a {seg['type']}")
+    return point, t, (-t[1], t[0])
+
+
+def _arc_to(p0, end, seg):
+    """The part of arc `seg` (which passes through p0) from p0 to `end`."""
+    r = seg["radius"]
+    c = arc_center(p0, tuple(seg["to"]), r, seg["ccw"], seg["large"])
+    _, sweep = arc_sweep(p0, end, c, seg["ccw"])
+    return {"type": "arc", "to": list(end), "radius": r, "ccw": seg["ccw"], "large": abs(sweep) > math.pi}
+
+
 def cut_notches(start, segments, notches):
     """Segments with notches cut in. Each notch is (edge index, position_mm, depth_mm, width_mm).
 
-    Notches sit on line edges only (part-model.md); the inside is left of travel (CCW).
+    Notches sit on line or arc edges (part-model.md); the inside is left of travel (CCW).
+    The cut is a rectangle square to the edge at the notch's centre: walls along the
+    inward normal there, floor `depth` in from the edge's centre point. On an arc the
+    mouth corners are where the walls meet the arc.
     """
     by_edge = {}
     for edge, pos, depth, width in notches:
@@ -93,28 +143,46 @@ def cut_notches(start, segments, notches):
             out.append(seg)
             p0 = end
             continue
-        if seg["type"] != "line":
-            raise ValueError(f"notch on edge {i}: only line edges take notches, not {seg['type']}")
-        length = _dist(p0, end)
-        ux, uy = (end[0] - p0[0]) / length, (end[1] - p0[1]) / length
-        nx, ny = -uy, ux  # inward normal for a CCW outline
+        length = edge_length(p0, seg)
         last = 0.0
+        here = p0
         for pos, depth, width in sorted(by_edge[i]):
             a, b = pos - width / 2, pos + width / 2
             if a < last or b > length:
                 raise ValueError(f"notch at {pos} mm on edge {i} overlaps or runs off the edge")
-            ma = (p0[0] + ux * a, p0[1] + uy * a)
-            mb = (p0[0] + ux * b, p0[1] + uy * b)
+            m, t, n = edge_frame(p0, seg, pos)
+            if seg["type"] == "line":
+                ma, mb = edge_frame(p0, seg, a)[0], edge_frame(p0, seg, b)[0]
+            else:
+                ma = _wall_meets_arc(p0, seg, m, t, n, -width / 2)
+                mb = _wall_meets_arc(p0, seg, m, t, n, width / 2)
+            fa = (m[0] - t[0] * width / 2 + n[0] * depth, m[1] - t[1] * width / 2 + n[1] * depth)
+            fb = (m[0] + t[0] * width / 2 + n[0] * depth, m[1] + t[1] * width / 2 + n[1] * depth)
+            run = {"type": "line", "to": list(ma)} if seg["type"] == "line" else _arc_to(here, ma, seg)
             out += [
-                {"type": "line", "to": list(ma)},
-                {"type": "line", "to": [ma[0] + nx * depth, ma[1] + ny * depth]},
-                {"type": "line", "to": [mb[0] + nx * depth, mb[1] + ny * depth]},
+                run,
+                {"type": "line", "to": list(fa)},
+                {"type": "line", "to": list(fb)},
                 {"type": "line", "to": list(mb)},
             ]
-            last = b
-        out.append({"type": "line", "to": list(end)})
+            last, here = b, mb
+        out.append({"type": "line", "to": list(end)} if seg["type"] == "line" else _arc_to(here, end, seg))
         p0 = end
     return out
+
+
+def _wall_meets_arc(p0, seg, m, t, n, offset):
+    """Where the wall through m + offset * t, along n, crosses the arc nearest the edge."""
+    r = seg["radius"]
+    c = arc_center(p0, tuple(seg["to"]), r, seg["ccw"], seg["large"])
+    q = (m[0] + t[0] * offset - c[0], m[1] + t[1] * offset - c[1])
+    # |q + k n| = r, the root nearest k = 0.
+    b = q[0] * n[0] + q[1] * n[1]
+    disc = b * b - (q[0] ** 2 + q[1] ** 2 - r * r)
+    if disc < 0:
+        raise ValueError("notch wider than its arc")
+    k = min((-b + math.sqrt(disc), -b - math.sqrt(disc)), key=abs)
+    return (q[0] + k * n[0] + c[0], q[1] + k * n[1] + c[1])
 
 
 def bbox(points):

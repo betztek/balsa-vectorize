@@ -10,8 +10,15 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 # Licenses (checked 2026-12-12): Pillow MIT-CMU; PyMuPDF AGPL-3.0 or commercial
-# (docs/DECISIONS.md); PyYAML MIT.
-dependencies = ["pillow>=10", "pymupdf>=1.24", "pyyaml>=6"]
+# (docs/DECISIONS.md); PyYAML MIT; numpy, scipy, scikit-image BSD-3-Clause.
+dependencies = [
+    "numpy>=1.26",
+    "pillow>=10",
+    "pymupdf>=1.24",
+    "pyyaml>=6",
+    "scikit-image>=0.26",
+    "scipy>=1.11",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]

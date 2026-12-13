@@ -7,12 +7,20 @@ Updated: 2026-12-12
 Repo set up: package skeleton, `bv` command line, CI (`ci-ok`), part model draft in
 `.claude/rules/part-model.md` (proposed, owner review pending; defaults for coordinates,
 outline segments and notches added 2026-12-12). Synthetic generator renders one clean rib
-(`bv synth-rib`). No vectorizing code yet.
+and a two-part sheet (`bv synth-rib`, `bv synth-sheet`, clean or `--preset old-print`);
+`bv compare` scores a traced part against ground truth. No vectorizing
+code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner review).
 
 ## Next session
 
-1. Contour error metric and notch-width check (Phase 0, below), tested against rib R1.
-2. Help the trace tool onto real plans: crop parts from the calibrated Caudron and L-29 sheets.
+1. Caudron formers (private repo): their stringer boxes fit as tabs with `--tol auto`,
+   but measure about 0.85 of 1/16 in (1.6 mm) at the sheet's scale; `--notch-signs`
+   waits for that scale question (private note).
+2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
+   boxes' meaning is settled: notches to cut, or spar positions only.
+3. Printwood scans whose lines stop short of the image edge: extend line ends to a
+   stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
+   printwood comes with DXF.
 
 ## Next
 
@@ -21,10 +29,14 @@ fits (owner, 2026-12-11). Order:
 
 - [x] Phase 0: synthetic generator, clean rib R1 (2026-12-12): outline with line, arc and
       cubic segments, two spar notches, PNG at a stated dpi, plan.yaml + part file.
-- [ ] Phase 0: synthetic degradation. More ribs/formers, then degrade them (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
+- [x] Phase 0: degradation of rib R1 (2026-12-12): shrink, skew, rotation (true inverse
+      recorded), wobble, breaks, hatching, paper tone, noise, blur; seeded; `truth.yaml`.
+- [x] Phase 0: former F1 (lightening hole, longeron notches) and a two-part sheet with
+      per-part placement and angle (2026-12-12); hole check in `bv compare`. Originally:
+      more parts, with the same degradations (line wobble, broken lines, hatching, 1–2% per-axis shrink, skew, paper
       tone). Output: image + ground-truth part files. This is the public test suite.
-- [ ] Phase 0: contour error metric (mean and max distance in mm between a traced outline
-      and ground truth) and a notch-width check.
+- [x] Phase 0: contour error metric (symmetric mean and max, mm) and notch check (centre,
+      width, depth, angle; missing and extra notches), `bv compare` (2026-12-12).
 - [x] PDF intake (2026-12-12): `bv pdf-inventory` (scan/vector/mixed/empty per page, native
       dpi per image axis), `bv pdf-extract` (native resolution, px → page mm transform),
       `bv pdf-paths` (vector paths in page mm with colour). PyMuPDF (docs/DECISIONS.md).
@@ -45,7 +57,16 @@ fits (owner, 2026-12-11). Order:
 - [x] Vector crop (2026-12-12): `bv pdf-paths --box` keeps the paths that pass through a
       page-mm box.
 - [ ] Trace tool: crop → outline → fitted lines/arcs/splines in part-local mm.
-- [ ] Notch detector: find notches on a traced outline; emit typed `notch` features.
+      Done for outer outlines (2026-12-12): sheet image → centreline per part (sub-pixel,
+      breaks bridged) → lines/arcs/cubics in mm with sharp corners (`bv trace --fit`).
+      Synthetic: clean ≤ 0.1 mm, old-print ≤ 0.25 mm. Circular holes (2026-12-12):
+      centre and diameter within 0.05 mm clean, 0.15 mm old-print. First real plan
+      (CAD-flattened bitmap, 2026-12-12): mean ≤ 0.06 mm, max ≤ 0.26 mm vs its CAD.
+      Lines and letters touching an outline are trimmed off (2026-12-12).
+      Paper-cell mode for printwood and shared lines: `bv trace --cells --border`.
+      Dashed notch signs stay loose. Real scan (Caudron formers): asymmetry 0.08 mm mean.
+- [x] Notch detector (2026-12-12): fitted outline → un-notched outline + `notch` features,
+      matched to materials (`across` too); unmatched widths flagged. `bv trace --plan`.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
       This is the gate for building the capture rig.
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
@@ -84,6 +105,24 @@ After the Phase 1 gate (physical):
 
 ## Done (recent)
 
+- 2026-12-13 `bv trace --ink <colour> --thicken N` (colour separation, hairlines).
+- 2026-12-13 Dashed stretches of outline close the part.
+- 2026-12-13 Round noses stay curves when the stroke is known (L-29 W1 fit 0.07 mm).
+- 2026-12-13 Gaps where the outline turns are flagged (`bv trace --fit`).
+- 2026-12-13 Fit tolerance from the drawing (`bv trace --tol auto`, the default).
+- 2026-12-13 Notches on arc edges (cut, render, detect); notch signs as notches
+  (`--notch-signs`); fitter keeps adjacent notch corners.
+- 2026-12-12 Dashed notch signs not bridged into tabs; synthetic notch marks.
+- 2026-12-12 Cell tracing (`--cells --border`), synthetic printwood sheet.
+- 2026-12-12 Leaders and letters touching outlines trimmed; synthetic leaders and letters.
+- 2026-12-12 Real-plan check; image-edge flag; `bv compare --register`.
+- 2026-12-12 Holes in the tracer (circle fit; non-circles flagged).
+- 2026-12-12 Notch detector.
+- 2026-12-12 Segment fitting, sub-pixel tracing, exact synthetic renderer.
+- 2026-12-12 Trace v0 (raw centreline outlines), scipy + scikit-image.
+- 2026-12-12 Former F1, holes, two-part synthetic sheet (`bv synth-sheet`).
+- 2026-12-12 Synthetic degradation (`--preset old-print`), truth.yaml.
+- 2026-12-12 Contour error metric, notch check, `bv compare`; decision log started.
 - 2026-12-12 Synthetic rib R1 generator (`bv synth-rib`) and part-model defaults.
 - 2026-12-12 Cloud environment setup script runs `scripts/setup.sh` for both repos; proven
   on a fresh project-thread container (CLAUDE.md → Environment quirks).
