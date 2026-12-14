@@ -109,6 +109,8 @@ fits (owner, 2026-12-11). Order:
       `fit` is only the default.
 - [ ] Kerf offset at export (refused for now when `kerf_mm` ≠ 0).
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
+      Review page spec v1 agreed (owner, 2026-12-14): `docs/REVIEW-PAGE.md`
+      (`bv review-page`, self-contained HTML per plan; approve/reject is v2).
 - [ ] When CC or public-domain test files are first needed: revisit the approval rule for
       third-party files in this repo. Kept as "owner approves each" for now (owner, 2026-12-11).
 
