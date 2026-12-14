@@ -284,14 +284,12 @@ def detect_notches(outline, plan, signs=False):
     start, new = _merge_collinear(start, new)
     new = _merge_arcs(start, new, [(m0, m1) for _, m0, m1, *_ in found])
 
-    # A spar notch's own walls are too short to measure a turn from on a worn scan (5 deg
-    # of wobble on old-print formers): they count when they share an axis with others, or
-    # when they are long (a slot: wobble turns a long wall little).
-    shared = [w for w, _ in _shared_axis([f[5] for f in found])]
-    walls = [w if w is not None else (f[5] if f[5] is not None and f[6] >= OWN_WALLS_MM else None)
-             for f, w in zip(found, shared, strict=True)]
-    return _features([(m0, m1, depth, width, w, "rect", SHARED_KEEP_DEG)
-                      for (_, m0, m1, depth, width, *_), w in zip(found, walls, strict=True)],
+    # Each notch follows its own drawing: its walls are square to its edge (flush to the
+    # surface) or turned to a spar axis it shares with other notches, whichever its own
+    # drawn walls are nearer. Short walls are too wobbly to take as they are (5 deg on
+    # old-print formers); long ones (a slot) are taken as drawn.
+    return _features([(m0, m1, depth, width, walls, "rect", SHARED_KEEP_DEG, wall_len)
+                      for _, m0, m1, depth, width, walls, wall_len in found],
                      start, new, plan)
 
 
@@ -301,12 +299,12 @@ SHARED_KEEP_DEG = 0.1  # a shared axis's turn from an edge's normal is kept from
 
 
 def _shared_axis(walls):
-    """[(walls direction to use, smallest turn to keep)] per notch. Walls of notches that
-    agree within SHARED_AXIS_DEG (as lines: a top and a bottom notch point opposite ways)
-    are the spars' common axis, the rib's vertical: their mean direction, averaged over
-    the group, so one notch's wobble doesn't turn it. Only the largest group, and only
-    with 2 or more notches; others keep their own walls, a turn under SKEW_KEEP_DEG
-    taken as wobble."""
+    """[(the shared spar axis or None, smallest turn to keep)] per notch. Walls of notches
+    that agree within SHARED_AXIS_DEG (as lines: a top and a bottom notch point opposite
+    ways) are a candidate common spar axis, the rib's vertical: their mean direction,
+    averaged over the group, so one notch's wobble doesn't turn it. Only the largest
+    group, and only with 2 or more notches. _features decides per notch whether it
+    follows the axis or stays square to its edge."""
     ang = [None if w is None else math.degrees(math.atan2(w[1], w[0])) % 180.0 for w in walls]
 
     def apart(a, b):
@@ -336,19 +334,21 @@ def _shared_axis(walls):
 
 def _features(found, start, new, plan):
     """Notch features for (mouth start, mouth end, depth, width, walls' inward direction or
-    None for square) on the un-notched outline `start`, `new`. A direction turned at least
-    SKEW_KEEP_DEG from the edge's inward normal there becomes the notch's angle_deg."""
+    None, shape, smallest turn to keep, walls' length) on the un-notched outline `start`,
+    `new`; the last three are optional. Each rect notch follows its own drawn walls: long
+    walls (a slot, OWN_WALLS_MM) as drawn; else square to its edge (flush to the surface)
+    or turned to the spar axis it shares with other notches (_shared_axis), whichever its
+    walls are nearer; a lone turn only from the smallest turn to keep (SKEW_KEEP_DEG, or
+    never when the walls' length is given: short segment walls are too wobbly alone)."""
     notches, flags, ties, turned = [], [], {}, []
     axes = _shared_axis([None if (more and more[0] == "v") else walls
                          for _, _, _, _, walls, *more in found])
-    for (m0, m1, depth, width, walls, *more), (shared, keep_deg) in zip(found, axes, strict=True):
+    for (m0, m1, depth, width, walls, *more), (shared, _) in zip(found, axes, strict=True):
         shape = more[0] if more else "rect"
-        if len(more) > 1 and walls is not None:
-            keep_deg = min(keep_deg, more[1])  # the caller vouches for these walls
+        own_len = more[2] if len(more) > 2 else 0.0
+        lone_keep = math.inf if len(more) > 2 else (more[1] if len(more) > 1 else SKEW_KEEP_DEG)
         if shape == "v":
             walls = None  # a V's walls aren't parallel; its axis is the edge's normal
-        elif shared is not None:
-            walls = shared
         centre = (m0 + m1) / 2
         edge, pos = _locate(centre, start, new)
         if edge is None:
@@ -364,10 +364,14 @@ def _features(found, start, new, plan):
         }
         if shape == "v":
             notch["shape"] = "v"
-        skew = None
+        skew, keep_deg = None, lone_keep
         if walls is not None:
             a = start if edge == 0 else new[edge - 1]["to"]
             _, _, inward = edge_frame(tuple(a), new[edge], pos)
+            if own_len >= OWN_WALLS_MM:
+                keep_deg = SHARED_KEEP_DEG
+            elif shared is not None and _angle(walls, shared) < _angle(walls, inward):
+                walls, keep_deg = shared, SHARED_KEEP_DEG
             skew = math.degrees(math.atan2(_cross(inward, walls), float(np.dot(inward, walls))))
         if skew is not None and abs(skew) >= keep_deg:
             notch["angle_deg"] = skew

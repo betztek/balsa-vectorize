@@ -884,3 +884,30 @@ tip ribs, private repo). Each had its own cause; each fix has a synthetic test.
   mm max vs the laser file; Jimmie Allen tip rib 0.12 -> 0.045 mm mean, 2.89 -> 0.50 mm
   max (the 0.50 is a stray zig-zag in the designer's DXF); root rib 0.047 -> 0.030 mm.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: notch walls flush to the surface, and a plan.yaml override
+
+- **Notch walls follow each notch's drawing.** The owner, after the review above: "The
+  spar notches should be generally be flush to the surface like in w1", while the
+  Jimmie Allen's chord-square notches "match the print". The shared-axis rule above turned
+  RF4 W1/W2's flush notches up to 2.9 deg. Decision: per notch, its measured walls pick
+  the nearer of two candidates, square to its own edge or the shared axis (when 2+
+  notches agree within 3 deg); long walls (4 mm+) keep their own; on the shape path
+  (`--notch-shape`) a lone notch keeps a turn of 4 deg or more as before. Synthetic
+  tests: flush notches on edges 1.5 deg apart stay square on both paths.
+- **`notch_walls` override in plan.yaml** (owner, 2026-12-14: "an option to force flush to
+  edge (or spar axis) either drawing wide or only for certain parts ... to correct a poor
+  drawing ... or just to update and-or reengineer a design"). Modes `drawn` (default),
+  `surface`, `spar-axis`; plan-wide or per part; applied by `bv make-part`. A correction is
+  recorded in `provenance.notch_walls` (each changed notch's drawn and new angle) and a
+  flag, which the review page lists. `spar-axis` groups walls within 10 deg (assumed). A
+  notch deeper than 3 widths is a slot (the Jimmie Allen tip slot, 5 widths) and keeps
+  its drawn walls in every mode (3 assumed): forcing a tip slot flush would turn it off
+  the tip's line. Part model updated first (`.claude/rules/part-model.md`).
+- **Off-ink deviation on vector sheets.** Building review pages for every plan showed
+  Topsy and L-29 parts 5 to 30 mm "off ink" while on their lines: their hairlines render
+  faint (grey 216-231) next to solid labels, and Otsu's threshold (204) took only the
+  labels as ink. Decision: on a vector render, ink is anything 20 grey levels darker than
+  the paper (its 99th percentile); scans keep Otsu. Topsy W2 mean 5.57 -> 0.004 mm. 20
+  assumed.
+- Status: Claude, owner review pending.
