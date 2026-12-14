@@ -115,9 +115,9 @@ After the Phase 1 gate (physical):
 - [ ] Printable marker sheets (AprilTag 36h11) and ChArUco target (PDF); lens calibration;
       board survey; rig build (`docs/DESIGN.md` → Capture).
 
-3D assembly track (design `docs/ASSEMBLY.md`, 2026-12-14; owner's order puts it after
-nesting): parts and strips placed in 3D from the plan's views, checked against each other
-and the views, rendered for the phone.
+3D assembly track (design `docs/ASSEMBLY.md`, 2026-12-14), a parallel track: A1 and A2
+start now, ahead of nesting (owner, 2026-12-14). Parts and strips placed in 3D from the
+plan's views, checked against each other and the views, rendered for the phone.
 
 - [x] Design: frame, placement from views, assembly.yaml schema (part-model.md), checks,
       render pipeline (2026-12-14).
