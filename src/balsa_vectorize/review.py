@@ -28,9 +28,11 @@ DENSITY_CAP = 20.0  # image px per part mm, about 508 dpi (assumed, REVIEW-PAGE.
 MAX_PART_PX = 4_000_000  # pixels per part image (assumed): big formers stay a few MB
 MARGIN_MM = 5.0  # around the outline's bounding box
 SAMPLE_MM = 0.25  # outline sample spacing on the page
-OVERVIEW_PX = 2500  # sheet overview, longest side
+SHEET_DENSITY = 8.0  # whole-sheet image, px per part mm (assumed): context behind each part
+SHEET_MAX_PX = 12_000_000  # pixels per sheet image (assumed): phones decode it
 OVERVIEW_SAMPLE_MM = 1.0
 JPEG_QUALITY = 80
+SHEET_JPEG_QUALITY = 75
 WEAK_MM = 0.5  # a best reference match with a larger mean is no match (assumed)
 TIE_RATIO = 0.2  # a different runner-up this close to the best makes the match ambiguous
 CANDIDATES = 4  # references registered per part, picked by area and perimeter
@@ -308,6 +310,8 @@ def _part_view(part, plan, sheet, refs):
         "deviation": {"source": source, "mm": [float(d) for d in dev]},
         "reference": match,
         "sheet_px": _affine(to_sheet, resample(poly, OVERVIEW_SAMPLE_MM)).tolist(),
+        "sheet_to_image": to_img,
+        "mm_per_unit": mm_per_unit,
     }
 
 
@@ -350,9 +354,9 @@ def _views(plan_path, parts_dir=None, reference_dirs=None):
 # --- Page -------------------------------------------------------------------------------
 
 
-def _jpeg_uri(image):
+def _jpeg_uri(image, quality=JPEG_QUALITY):
     buf = io.BytesIO()
-    image.save(buf, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    image.save(buf, "JPEG", quality=quality, optimize=True)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
@@ -360,22 +364,29 @@ def _round(pts, nd=2):
     return [[round(x, nd), round(y, nd)] for x, y in pts]
 
 
-def _overview(sheet, views):
+def _sheet_image(sheet, views):
+    """The whole sheet at SHEET_DENSITY (never above the scan's own pixels, at most
+    SHEET_MAX_PX), with each part's outline on it, and each part's map from this image to
+    its crop (part id -> 2x3)."""
     w, h = sheet.size_units
-    px_per_unit = OVERVIEW_PX / max(w, h)
+    mm_per_unit = float(np.mean([v["mm_per_unit"] for v in views]))
+    px_per_unit = min(SHEET_DENSITY * mm_per_unit, math.sqrt(SHEET_MAX_PX / (w * h)))
     if isinstance(sheet, _RasterSheet):
         px_per_unit = min(1.0, px_per_unit)
     image, to_img = sheet.render([0, 0, w, h], px_per_unit)
-    return {
-        "image": _jpeg_uri(image),
+    from_img = _invert(to_img)
+    data = {
+        "image": _jpeg_uri(image, SHEET_JPEG_QUALITY),
         "width": image.width,
         "height": image.height,
+        "px_per_mm": round(px_per_unit / mm_per_unit, 4),
         "parts": [{"id": v["id"], "pts": _round(_affine(to_img, v["sheet_px"]), 1)}
                   for v in views],
     }
+    return data, {v["id"]: _compose(v["sheet_to_image"], from_img) for v in views}
 
 
-def _page_part(v):
+def _page_part(v, context):
     dev = v["deviation"]["mm"]
     ref = v["reference"]
     if ref and "outline_px" in ref:
@@ -402,6 +413,7 @@ def _page_part(v):
         "notches": [dict(n, poly=_round(n["poly"])) for n in v["notches"]],
         "axes": _round(v["axes_px"]),
         "reference": ref,
+        "context": {"matrix": [[round(x, 6) for x in row] for row in context.tolist()]},
     }
 
 
@@ -432,14 +444,17 @@ def build_page(plan_path, out_dir, parts_dir=None, reference_dirs=None):
     views, sheets, plan = _views(plan_path, parts_dir, reference_dirs)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    used = sorted({v["sheet"] for v in views})
+    sheet_data, context = [], {}
+    for sid in sorted({v["sheet"] for v in views}):
+        d, maps = _sheet_image(sheets[sid], [v for v in views if v["sheet"] == sid])
+        sheet_data.append(dict(d, id=sid))
+        context.update(maps)
     data = {
         "plan": {"id": plan["id"], "title": plan.get("title", plan["id"])},
         "tool": {"name": "bv review-page", "version": __version__},
         "tolerance_mm": 0.2,
-        "sheets": [dict(_overview(sheets[s], [v for v in views if v["sheet"] == s]), id=s)
-                   for s in used],
-        "parts": [_page_part(v) for v in views],
+        "sheets": sheet_data,
+        "parts": [_page_part(v, context[v["id"]]) for v in views],
     }
     title = html.escape(f"Review: {data['plan']['title']}")
     payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")

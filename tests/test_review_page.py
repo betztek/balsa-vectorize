@@ -206,3 +206,32 @@ def test_cli_writes_the_page(sheet, tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["page"].endswith("synthetic-sheet.html")
     assert {p["id"] for p in out["parts"]} == {"r1", "f1"}
+
+
+def _page_data(html):
+    return json.loads(re.search(
+        r'<script id="data" type="application/json">(.*?)</script>', html, re.DOTALL
+    ).group(1))
+
+
+def test_sheet_context_lines_up_with_each_crop(sheet, tmp_path):
+    """Each part carries the map from its sheet's image to its crop: the sheet image's
+    outline of that part, mapped through it, lies on the crop's outline."""
+    build_page(sheet["plan"], tmp_path / "review")
+    data = _page_data((tmp_path / "review" / "synthetic-sheet.html").read_text())
+    (s,) = data["sheets"]
+    on_sheet = {q["id"]: np.asarray(q["pts"]) for q in s["parts"]}
+    for p in data["parts"]:
+        m = np.asarray(p["context"]["matrix"])
+        mapped = on_sheet[p["id"]] @ m[:, :2].T + m[:, 2]
+        err = contour_error(mapped * p["mm_per_px"], np.asarray(p["outline"]) * p["mm_per_px"])
+        assert err["max_mm"] < 0.05, (p["id"], err)
+
+
+def test_sheet_image_density(tmp_path):
+    """Sheet images: 8 px/mm (assumed) where the scan is denser, native where it isn't."""
+    for dpi, expected in ((300, 8.0), (150, 150 / 25.4)):
+        out = write_sample_sheet(tmp_path / f"s{dpi}", dpi=dpi)
+        build_page(out["plan"], tmp_path / f"r{dpi}")
+        data = _page_data((tmp_path / f"r{dpi}" / "synthetic-sheet.html").read_text())
+        assert data["sheets"][0]["px_per_mm"] == pytest.approx(expected, rel=0.02)
