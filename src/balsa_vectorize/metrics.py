@@ -132,26 +132,30 @@ def compare_holes(traced_part, truth_part, max_pair_mm=MAX_PAIR_MM):
     return out
 
 
-def _similarity(a, b, scale):
+def _similarity(a, b, scale, w=None):
     """Least-squares rotation (no reflection), shift and optional scale taking a onto b
-    (Umeyama)."""
-    ca, cb = a.mean(0), b.mean(0)
-    u, s, vt = np.linalg.svd((a - ca).T @ (b - cb))
+    (Umeyama), each point weighted by w (default 1)."""
+    w = np.ones(len(a)) if w is None else w
+    ca, cb = (w[:, None] * a).sum(0) / w.sum(), (w[:, None] * b).sum(0) / w.sum()
+    u, s, vt = np.linalg.svd((w[:, None] * (a - ca)).T @ (b - cb))
     d = np.diag([1.0, np.sign(np.linalg.det(u @ vt))])
     rot = (u @ d @ vt).T
-    k = float((s * np.diag(d)).sum() / ((a - ca) ** 2).sum()) if scale else 1.0
+    k = float((s * np.diag(d)).sum() / (w[:, None] * (a - ca) ** 2).sum()) if scale else 1.0
     return k, rot, cb - k * rot @ ca
 
 
 def register(points, reference, scale=False, iterations=80, allow_mirror=True,
-             sample_mm=SAMPLE_MM):
+             sample_mm=SAMPLE_MM, trim=0.0):
     """Align a traced outline in an unknown pose to a reference outline (both closed
     polylines, mm) by iterative closest points (to the reference's segments) from 24 start angles, mirrored and not.
     With scale, a uniform scale is fitted after the rigid fit converges (it is unstable
     from a cold start). Returns {"points", "matrix" (2x3, points -> reference frame),
     "mirror", "scale"}. allow_mirror=False keeps the handedness (e.g. to measure a
     part's asymmetry against its own mirror image). sample_mm: reference sample spacing
-    (the traced outline is sampled 4 times coarser); larger is faster and coarser."""
+    (the traced outline is sampled 4 times coarser); larger is faster and coarser.
+    trim: the final fit leaves out this share of the points farthest from the reference
+    (each step), so one local difference (a nose cut shorter) doesn't slide the whole
+    outline; it then runs 4 times the iterations (sliding along an edge converges slowly)."""
     src = resample(np.asarray(points, dtype=float), 4 * sample_mm)
     ref = resample(np.asarray(reference, dtype=float), sample_mm)
     tree = spatial.cKDTree(ref)
@@ -171,12 +175,13 @@ def register(points, reference, scale=False, iterations=80, allow_mirror=True,
             best_d = np.minimum(d, best_d)
         return best_pt, best_d
 
-    def icp(p, k_on, n):
+    def icp(p, k_on, n, cut=0.0):
         m = np.eye(2)
         t = np.zeros(2)
         for _ in range(n):
-            f, _ = foot(p @ m.T + t)
-            k, rot, shift = _similarity(p, f, k_on)
+            f, d = foot(p @ m.T + t)
+            w = (d <= np.quantile(d, 1.0 - cut)).astype(float) if cut else None
+            k, rot, shift = _similarity(p, f, k_on, w)
             m, t = k * rot, shift
         return m, t, foot(p @ m.T + t)[1].mean()
 
@@ -196,7 +201,7 @@ def register(points, reference, scale=False, iterations=80, allow_mirror=True,
                 best = (err, m_all, t_all, mirror)
     _, m_all, t_all, mirror = best
     for k_on in (False, True) if scale else (False,):
-        m, t, _ = icp(src @ m_all.T + t_all, k_on, iterations)
+        m, t, _ = icp(src @ m_all.T + t_all, k_on, iterations * (4 if trim else 1), trim)
         m_all, t_all = m @ m_all, m @ t_all + t
     out = np.asarray(points, dtype=float) @ m_all.T + t_all
     k = float(np.sqrt(abs(np.linalg.det(m_all))))

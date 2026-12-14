@@ -70,7 +70,7 @@ def test_desktop_two_panes_and_keys(browser, page_url):
     page.keyboard.press("ArrowRight")
     expect(page.locator("#dtitle")).not_to_have_text(first)
     page.locator("#tab-sheets").click()
-    expect(page.locator(".sheet svg path")).to_have_count(2)
+    expect(page.locator(".sheet svg path.part")).to_have_count(2)  # holes: path.hole
     assert errors == []
     ctx.close()
 
@@ -134,9 +134,9 @@ def test_sheet_opens_full_size_in_the_zoomable_view(browser, page_url):
     page.locator("#tab-sheets").click()
     page.locator(".open-sheet").first.click()
     expect(page.locator("#detail")).to_be_visible()
-    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1")
+    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1 · sheet1.png")
     expect(page.locator("#view image")).to_have_count(1)
-    parts = page.locator("#view path")
+    parts = page.locator("#view path.part")
     expect(parts).to_have_count(2)
     page.locator("#view").dispatch_event("dblclick")  # zoom in
     scale = page.locator("#world").evaluate("g => g.transform.baseVal.consolidate().matrix.a")
