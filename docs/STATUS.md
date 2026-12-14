@@ -128,11 +128,14 @@ plan's views, checked against each other and the views, rendered for the phone.
 
 - [x] Design: frame, placement from views, assembly.yaml schema (part-model.md), checks,
       render pipeline (2026-12-14).
-- [ ] A1: synthetic airframe generator, wing panel first: parts, true assembly.yaml, top,
-      side and front view sheets.
-- [ ] A2: `bv assemble`: solids (manifold3d) and checks (seat, orphans, interference,
-      counts, symmetry, spar line) on the true assembly.
-- [ ] A3: placement from views: `bv fit-view`, `bv view-stations`, `bv view-path`,
+- [x] A1: synthetic wing (2026-12-14, `bv synth-wing`): rib R1 at six stations a side,
+      top and bottom spars, 5 deg dihedral, left panel mirrored; true assembly.yaml.
+- [x] A2: `bv assemble` (2026-12-14): solids (manifold3d) and checks: seat (wall, floor),
+      orphan notches, loose strips, interference, counts, spar line. Seeded faults found
+      with hand-worked sizes and volumes. Symmetry holds by construction (`mirror_of`).
+      Only square rectangular notches are seat-checked (V and turned: info).
+- [ ] A3: placement from views: synthetic top, side and front view sheets (moved from A1:
+      no consumer before A3), `bv fit-view`, `bv view-stations`, `bv view-path`,
       `bv fit-member`, projected-view check. Synthetic wing, then fuselage.
 - [ ] A4: render: `.glb` (trimesh), review PNGs and overlays, three.js viewer.
 - [ ] A5: first real plan (private repo), wing first.
@@ -168,6 +171,7 @@ plan's views, checked against each other and the views, rendered for the phone.
 ## Done (recent)
 
 - 2026-12-14 3D assembly design (`docs/ASSEMBLY.md`), assembly.yaml schema proposed.
+- 2026-12-14 `bv synth-wing`, `bv assemble` (A1, A2). New dependency: manifold3d (Apache-2.0).
 
 - 2026-12-14 `bv trace --notch-boxes`, `--notch-shape`; notch `angle_deg` (walls turned
   from square, part model, render, export).

@@ -795,3 +795,18 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Why: thresholds assumed, to revisit after the first real plan. PNGs work on a phone with
   nothing installed; plan geometry never goes on a public URL (`docs/DESIGN.md`).
 - Status: Claude, owner review pending.
+
+## 2026-12-14: 3D assembly A1-A2 details
+
+- Question: what A1 and A2 build first, and how a check measures what it reports.
+- Decisions: (1) A1 writes no view sheets; they move to A3, where the view tools are
+  their first consumer and their check. (2) An overlap's size is its smallest extent along
+  either body's own axes, not the model frame's: a 1.6 mm rib overlap read 1.86 mm on the
+  tilted wing panel's world box. (3) Symmetry holds by construction for `mirror_of`
+  groups, so no check until a plan places sides separately. (4) The spar line is fitted
+  through the floors of the notches each strip seats in, so it needs a placed strip; a
+  strip from notches alone is A3 (`bv fit-member`). (5) Seats are checked for square
+  rectangular notches only; V and turned notches are reported as not checked.
+- Why: smallest useful first step that a real plan can use, with every expected value in
+  the tests worked by hand.
+- Status: Claude, owner review pending.
