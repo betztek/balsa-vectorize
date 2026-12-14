@@ -42,6 +42,9 @@ AUTO_STRAIGHT_MM = 0.3  # a span straying further from its line is not a straigh
 AUTO_K = 3.0  # tolerance = AUTO_K x the wobble's RMS
 AUTO_MAX_MM = 0.2
 ROUND_K = 2.0  # a corner's trace may miss its sharp rounding by this many fit tolerances
+LOST_PAPER_MM = 0.3  # on a scan, paper narrower than this inside a sharp point is lost (assumed)
+LOST_BELOW_DEG = 30.0  # ... at points sharper than this (interior angle)
+MAX_SETBACK_MM = 5.0  # a corner sits at most this far from its traced tip
 
 
 def _resample(poly, step):
@@ -115,11 +118,13 @@ def _lead(p, trust, i, direction, ex, want, limit):
     return p[got] if len(got) >= 3 else None
 
 
-def _sharp_gap(stroke, turn):
+def _sharp_gap(stroke, turn, lost=0.0):
     """How far a traced sharp corner's centreline misses the true vertex: (w/2)(1/sin(t/2)
     - 1), t the interior angle (pi - turn). The centreline rounds on an arc of radius w/2
-    about the tip of the paper wedge."""
-    return stroke / 2 * (1 / max(math.sin((math.pi - turn) / 2), 1e-6) - 1)
+    about the tip of the paper wedge. With `lost`: the wedge's last sliver of paper, under
+    that width, is gone (a scan's blur), so its tip is a further (lost/2)/sin(t/2) back."""
+    s = max(math.sin((math.pi - turn) / 2), 1e-6)
+    return (stroke / 2 + lost / 2) / s - stroke / 2
 
 
 def _place_corners(p, step, idx, trust, stroke=None, slack=TOL_MM):
@@ -147,18 +152,27 @@ def _place_corners(p, step, idx, trust, stroke=None, slack=TOL_MM):
             continue
         c1, d1 = _fit_line(before)
         c2, d2 = _fit_line(after)
-        angle = math.degrees(math.acos(min(1.0, abs(float(d1 @ d2)))))
-        if angle < CORNER_DEG / 2:
+        # The lines oriented with the travel: in to the corner, then out of it. A hairpin (a
+        # rib's trailing edge) turns nearly 180 deg; only a small turn is a kink.
+        d1 = d1 if d1 @ (before[0] - before[-1]) >= 0 else -d1
+        d2 = d2 if d2 @ (after[-1] - after[0]) >= 0 else -d2
+        turn = abs(math.atan2(_cross(d1, d2), float(d1 @ d2)))
+        if turn < math.radians(CORNER_DEG / 2):
             continue  # nearly straight through: a kink, not a corner
         x = _intersect(c1, d1, c2, d2)
+        reach = 1.0  # how far the corner may sit from its trace
         if stroke is not None and x is not None:
             near = p[[(i + m) % n for m in range(-lead, lead + 1)]]
             gap = float(np.min(np.hypot(*(near - x).T)))
-            turn = math.atan2(_cross(before[0] - before[-1], after[-1] - after[0]),
-                              float((before[0] - before[-1]) @ (after[-1] - after[0])))
-            if gap > _sharp_gap(stroke, abs(turn)) + ROUND_K * slack:
+            # The lost sliver matters at sharp points; at blunter corners it would only blur
+            # the line between a corner and a rib's round nose.
+            sharp = math.pi - turn < math.radians(LOST_BELOW_DEG)
+            lost = min(LOST_PAPER_MM, stroke) if sharp else 0.0
+            allowed = min(_sharp_gap(stroke, turn, lost) + ROUND_K * slack, MAX_SETBACK_MM)
+            if gap > allowed:
                 continue  # round: a curve, not a corner
-        placed.append((i, x if x is not None and np.hypot(*(x - p[i])) < 1.0 else p[i]))
+            reach = max(reach, min(allowed + 0.5, MAX_SETBACK_MM))  # sharp points sit further
+        placed.append((i, x if x is not None and np.hypot(*(x - p[i])) < reach else p[i]))
     merged = []
     for i, x in placed:
         if not any(np.hypot(*(x - y)) < MERGE_MM for _, y in merged):

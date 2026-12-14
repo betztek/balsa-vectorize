@@ -27,6 +27,9 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 5. V notches: a leading edge "set on edge" (a square strip turned 45 deg, KK Cadet ribs)
    sits in a V notch. The part model's notch is a rectangle; a V needs its own shape
    (depth from the strip's diagonal). Not started.
+6. Sharp points (rib trailing edges): the fitter restores them (2026-12-14, DECISIONS).
+   Left: a traced tip that comes out blunt (about 1.5 mm across, 3 of Mr Mulligan
+   303E's 18 ribs) is not extended to a point.
 
 ## Next
 
