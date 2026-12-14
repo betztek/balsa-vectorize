@@ -92,12 +92,32 @@ no label.
 - Desktop (final plan review is likely there; owner, 2026-12-14): two panes, list left and
   part right; wheel zoom, arrow keys for next and previous.
 
-## H. Approve and reject (v2, not in v1)
+## H. Review notes: verdicts and marks
 
-Approve, Reject and Note per part, stored with the page; Claude reads them and writes
-`status: approved` with `(owner, date)` into the part files through a PR. The owner's tap is
-the owner's action, so "only the owner approves" holds. Storage depends on delivery (a local
-file can't write back; Pages can): decide when v2 starts.
+Built 2026-12-14 (owner asked: a way to tell a session where the issues are and what wasn't
+traced, for layouts no tracer will guess; approve and reject folded in).
+
+- Verdicts: per part, Approve or Reject with an optional note. Each carries the part file's
+  fingerprint (`part_hash`) and the date.
+- Marks: an Annotate toggle in the zoomable view; a tap drops a pin, a drag draws a box, on
+  a part or on a whole sheet. Kinds: `outline` (wrong outline), `missing` (a part not
+  traced), `notch`, `hole`, `note`; plus free text. Stored in sheet units (scan px, or page
+  mm on a vector sheet), and in part mm when made on a part. Shown on every view of that
+  sheet.
+- Kept in the browser (localStorage, per plan) between visits. Export downloads one JSON
+  file; Copy puts it on the clipboard where a preview blocks downloads.
+- File: `{format: "bv-review-annotations", version: 1, plan: {id, title}, build: {hash,
+  tool}, exported, annotations: [{id, kind, text, sheet, part?, at: {point | box},
+  part_mm?: {point | box}, created}], verdicts: {<part id>: {verdict, note, part_hash,
+  date}}}`. `build.hash` covers plan.yaml and every part file the page was built from.
+- `bv annotations FILE --plan plan.yaml [--apply]`: checks the plan id; warns when the
+  parts changed since the build; a `missing` box becomes a region proposal (plan.yaml
+  `regions` form, flagged as from the owner's mark); every other mark is an issue to work.
+  With `--apply`, verdicts go into part files that are unchanged since the build: approve
+  sets `status: approved` and the flag `approved (owner, date)`; reject keeps `traced`
+  and adds `rejected (owner, date): note`. The owner's file is the owner's action, so only
+  the owner approves.
+- Storage on a hosted page (Pages + Access) can replace export later; the file format stays.
 
 ## I. Scope
 

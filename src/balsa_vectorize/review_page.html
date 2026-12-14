@@ -63,6 +63,23 @@ button.on, .chip.on { background: #222; color: #fff; border-color: #222; }
 .sheet path { cursor: pointer; }
 .sheet h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .open-sheet { margin-left: auto; font-size: 14px; padding: 4px 10px; }
+.notesbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 12px 0;
+  font-size: 14px; color: var(--muted); }
+.notesbar button { padding: 4px 10px; font-size: 14px; }
+#annform { position: absolute; left: 8px; right: 8px; bottom: 8px; background: #fff;
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; flex-wrap: wrap;
+  gap: 6px; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
+#annform[hidden] { display: none; }
+#annform select, #annform input { font: inherit; padding: 6px; border: 1px solid var(--line);
+  border-radius: 6px; }
+#annform input { flex: 1 1 160px; }
+.verdict { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.verdict input { flex: 1 1 140px; font: inherit; padding: 6px; border: 1px solid var(--line);
+  border-radius: 6px; }
+.verdict button.approve.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+.verdict button.reject.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+.marks li button { padding: 0 8px; margin-left: 6px; }
+main.annotating #view { cursor: crosshair; }
 footer { font-size: 12px; color: var(--muted); padding: 4px 12px; }
 @media (min-width: 900px) {
   #listpane { flex: 0 0 380px; border-right: 1px solid var(--line); }
@@ -95,6 +112,9 @@ footer { font-size: 12px; color: var(--muted); padding: 4px 12px; }
       <button id="tab-parts" class="on">Parts</button>
       <button id="tab-sheets">Sheets</button>
     </div>
+    <div class="notesbar"><span id="notecount"></span>
+      <button id="export">Export notes</button><button id="copy">Copy</button>
+      <span id="notemsg"></span></div>
     <div id="parts"></div>
     <div id="sheets" hidden></div>
   </section>
@@ -105,7 +125,20 @@ footer { font-size: 12px; color: var(--muted); padding: 4px 12px; }
       <button id="prev" aria-label="Previous part">&lsaquo;</button>
       <button id="next" aria-label="Next part">&rsaquo;</button>
     </div>
-    <div id="stage"><svg id="view" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="stage"><svg id="view" xmlns="http://www.w3.org/2000/svg"></svg>
+      <form id="annform" hidden>
+        <select id="annkind" aria-label="Kind of mark">
+          <option value="outline">Wrong outline</option>
+          <option value="missing">Missing part</option>
+          <option value="notch">Notch</option>
+          <option value="hole">Hole</option>
+          <option value="note">Note</option>
+        </select>
+        <input id="anntext" placeholder="What's wrong, or the part's label" aria-label="Note">
+        <button id="annsave" type="submit">Save</button>
+        <button id="anncancel" type="button">Cancel</button>
+      </form>
+    </div>
     <div class="chips" id="chips"></div>
     <div id="info"></div>
   </section>
@@ -248,7 +281,11 @@ function renderList() {
     meta.children[1].innerHTML =
       `<span class="pill" style="background:${COLORS[worst(p)]}">${share}% over</span>` +
       `max ${fmt(p.dev_max)} mm`;
-    meta.children[2].textContent = `${ref} · ${p.dev_source} · ${nflags} flag${nflags === 1 ? "" : "s"} · ${p.status}`;
+    const v = notes.verdicts[id];
+    const nmarks = notes.annotations.filter((a) => a.part === id).length;
+    meta.children[2].textContent = `${ref} · ${p.dev_source} · ${nflags} flag${nflags === 1 ? "" : "s"} · ${p.status}` +
+      (v ? ` · ${v.verdict === "approve" ? "✓ approved" : "✗ rejected"}` : "") +
+      (nmarks ? ` · ${nmarks} mark${nmarks === 1 ? "" : "s"}` : "");
     card.append(th, meta);
     card.onclick = () => open(id);
     box.appendChild(card);
@@ -288,6 +325,7 @@ let view = { s: 1, x: 0, y: 0 };
 function applyView() {
   const w = $("world");
   if (w) w.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.s})`);
+  drawNotes();
 }
 function renderChips() {
   const box = $("chips");
@@ -310,6 +348,14 @@ function renderChips() {
   r.oninput = () => { opacity = r.value / 100;
     $("view").querySelectorAll("image").forEach((i) => i.setAttribute("opacity", opacity)); };
   box.appendChild(lab);
+  const ann = document.createElement("button");
+  ann.className = "chip" + (annotating ? " on" : "");
+  ann.id = "annotate";
+  ann.textContent = "Annotate";
+  ann.setAttribute("aria-pressed", annotating);
+  ann.onclick = () => { annotating = !annotating; $("app").classList.toggle("annotating", annotating);
+    if (!annotating) cancelMark(); renderChips(); };
+  box.appendChild(ann);
   const reset = document.createElement("button");
   reset.className = "chip";
   reset.textContent = "Fit";
@@ -360,6 +406,7 @@ function info(p) {
   const box = $("info");
   box.innerHTML = "<dl></dl>";
   const dl = box.firstChild;
+  box.insertBefore(verdictBlock(p), dl);
   for (const [k, v] of rows) {
     const dt = document.createElement("dt"); dt.textContent = k;
     const dd = document.createElement("dd"); dd.textContent = v == null ? "-" : String(v);
@@ -372,6 +419,7 @@ function info(p) {
     for (const f of flags) { const li = document.createElement("li"); li.textContent = f; ul.appendChild(li); }
     box.append(h, ul);
   }
+  marksList(box, (a) => a.part === p.id);
 }
 function drawSheet(svg, s) {
   svg.innerHTML = "";
@@ -409,6 +457,7 @@ function sheetInfo(s) {
     ul.appendChild(li);
   }
   box.append(p, ul);
+  marksList(box, (a) => a.sheet === s.id);
 }
 function renderDetail(resetView) {
   if (resetView) view = { s: 1, x: 0, y: 0 };
@@ -483,6 +532,15 @@ function step(k) {
     const k = Math.min(r.width / p.width, r.height / p.height);
     return [(cx - r.left - (r.width - p.width * k) / 2) / k, (cy - r.top - (r.height - p.height * k) / 2) / k];
   }
+  // Screen point -> the open view's image px (inside the world transform).
+  function toImage(cx, cy) {
+    const [x, y] = toSvg(cx, cy);
+    return [(x - view.x) / view.s, (y - view.y) / view.s];
+  }
+  window.screenPerUnit = () => {
+    const p = sheetShown ? sheetOf[sheetShown] : byId[current], r = svg.getBoundingClientRect();
+    return Math.min(r.width / p.width, r.height / p.height) * view.s;
+  };
   function zoomAt(cx, cy, f) {
     const [px, py] = toSvg(cx, cy);
     const s = Math.min(Math.max(view.s * f, 0.01), 80);
@@ -496,10 +554,17 @@ function step(k) {
   svg.addEventListener("pointerdown", (e) => {
     pts.set(e.pointerId, [e.clientX, e.clientY]); last = null;
     down = [e.clientX, e.clientY]; dragged = false;
+    if (annotating && pts.size === 1) markStart(toImage(e.clientX, e.clientY));
+    else markAbort();
   });
-  svg.addEventListener("click", (e) => { if (dragged) { e.stopPropagation(); dragged = false; } },
-    true);
-  const up = (e) => { pts.delete(e.pointerId); last = null; };
+  svg.addEventListener("click", (e) => {
+    if (dragged || annotating) { e.stopPropagation(); dragged = false; }
+  }, true);
+  const up = (e) => {
+    if (annotating && pts.size === 1 && pts.has(e.pointerId))
+      markEnd(toImage(e.clientX, e.clientY), Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4);
+    pts.delete(e.pointerId); last = null;
+  };
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
   svg.addEventListener("pointermove", (e) => {
@@ -510,6 +575,7 @@ function step(k) {
       dragged = true;
     }
     pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (annotating && pts.size === 1) { markMove(toImage(e.clientX, e.clientY)); return; }
     const a = [...pts.values()];
     const cx = a.reduce((q, p) => q + p[0], 0) / a.length;
     const cy = a.reduce((q, p) => q + p[1], 0) / a.length;
@@ -534,6 +600,193 @@ function step(k) {
     if (Math.abs(dx) > 60) step(dx < 0 ? 1 : -1);
   });
 })();
+
+// --- Review notes: marks (pin or box, kind, text) and verdicts, kept in the browser and
+// exported as one JSON file for `bv annotations` (docs/REVIEW-PAGE.md H). Marks are stored
+// in sheet units (scan px or page mm), and in part mm when made on a part.
+const STORE = "bv-review-notes:" + D.plan.id;
+let notes = { annotations: [], verdicts: {}, next: 1 };
+let annotating = false, pending = null;
+try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.annotations) notes = s; } catch (e) {}
+function saveNotes() {
+  try { localStorage.setItem(STORE, JSON.stringify(notes)); } catch (e) {}
+  const n = notes.annotations.length, v = Object.keys(notes.verdicts).length;
+  $("notecount").textContent = `${n} mark${n === 1 ? "" : "s"}, ${v} verdict${v === 1 ? "" : "s"}`;
+}
+const KIND_COLOR = { outline: "#d7191c", missing: "#7b3294", notch: "#2166ac", hole: "#2c7fb8",
+  note: "#e66101" };
+const apply = (m, q) => [m[0][0] * q[0] + m[0][1] * q[1] + m[0][2], m[1][0] * q[0] + m[1][1] * q[1] + m[1][2]];
+function invert(m) {
+  const [a, b, c] = m[0], [d, e, f] = m[1], det = a * e - b * d;
+  return [[e / det, -b / det, (b * f - c * e) / det], [-d / det, a / det, (c * d - a * f) / det]];
+}
+const boxOf = (pts) => [Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1])),
+  Math.max(...pts.map((q) => q[0])), Math.max(...pts.map((q) => q[1]))];
+const corners = (b) => [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
+const r4 = (x) => Math.round(x * 1e4) / 1e4;
+// The open view's maps: image px -> sheet units, -> part mm (part view only).
+function viewMaps() {
+  if (sheetShown) return { sheet: sheetShown, toSheet: sheetOf[sheetShown].to_sheet };
+  const p = byId[current];
+  return { sheet: p.sheet, part: p.id, toSheet: p.to_sheet, toPart: p.to_part };
+}
+function markStart(q) { pending = { a: q, b: q, box: false }; }
+function markMove(q) { if (pending) { pending.b = q; pending.box = true; drawNotes(); } }
+function markAbort() { if (pending && !$("annform").hidden) return; pending = null; drawNotes(); }
+function markEnd(q, moved) {
+  if (!pending) return;
+  pending.b = q; pending.box = moved;
+  $("annkind").value = sheetShown ? "missing" : "outline";
+  $("anntext").value = "";
+  $("annform").hidden = false;
+  drawNotes();
+}
+function cancelMark() { pending = null; $("annform").hidden = true; drawNotes(); }
+function saveMark() {
+  if (!pending) return;
+  const m = viewMaps();
+  const img = pending.box ? corners(boxOf([pending.a, pending.b])) : [pending.a];
+  const a = { id: notes.next++, kind: $("annkind").value, text: $("anntext").value.trim(),
+    sheet: m.sheet, created: new Date().toISOString() };
+  const sh = img.map((q) => apply(m.toSheet, q));
+  a.at = pending.box ? { box: boxOf(sh).map(r4) } : { point: sh[0].map(r4) };
+  if (m.part) {
+    a.part = m.part;
+    const mm = img.map((q) => apply(m.toPart, q));
+    a.part_mm = pending.box ? { box: boxOf(mm).map(r4) } : { point: mm[0].map(r4) };
+  }
+  notes.annotations.push(a);
+  pending = null;
+  $("annform").hidden = true;
+  saveNotes();
+  renderDetail(false);
+  renderList();
+}
+function deleteMark(id) {
+  notes.annotations = notes.annotations.filter((a) => a.id !== id);
+  saveNotes(); renderDetail(false); renderList();
+}
+// Marks of the open view's sheet, drawn in its image px; pins keep a constant screen size.
+function drawNotes() {
+  const world = $("world");
+  if (!world) return;
+  const old = world.querySelector("g.notes");
+  if (old) old.remove();
+  if (!(current || sheetShown)) return;
+  const m = viewMaps(), back = invert(m.toSheet), k = window.screenPerUnit();
+  const g = el("g", { class: "notes" }, world);
+  const line = { fill: "none", "vector-effect": "non-scaling-stroke", "stroke-width": 2 };
+  for (const a of notes.annotations) {
+    if (a.sheet !== m.sheet) continue;
+    const c = KIND_COLOR[a.kind] || "#000";
+    let tip;
+    if (a.at.box) {
+      const q = corners(a.at.box).map((p) => apply(back, p));
+      el("path", { ...line, class: "note", d: pathOf(q, true), stroke: c, "stroke-dasharray": "6 3" }, g);
+      tip = q[0];
+    } else {
+      tip = apply(back, a.at.point);
+      el("circle", { ...line, class: "note", cx: tip[0], cy: tip[1], r: 9 / k, stroke: c,
+        fill: "rgba(255,255,255,0.5)" }, g);
+    }
+    const t = el("text", { x: tip[0] + 11 / k, y: tip[1] - 6 / k, "font-size": 14 / k, fill: c,
+      "font-weight": 700 }, g);
+    t.textContent = `${a.id}`;
+  }
+  if (pending) {
+    const b = boxOf([pending.a, pending.b]);
+    if (pending.box)
+      el("path", { ...line, d: pathOf(corners(b), true), stroke: "#000", "stroke-dasharray": "4 3" }, g);
+    else
+      el("circle", { ...line, cx: pending.a[0], cy: pending.a[1], r: 9 / k, stroke: "#000" }, g);
+  }
+}
+function marksList(box, keep) {
+  const list = notes.annotations.filter(keep);
+  if (!list.length) return;
+  const h = document.createElement("h2");
+  h.textContent = `Your marks (${list.length})`;
+  const ul = document.createElement("ul");
+  ul.className = "marks";
+  for (const a of list) {
+    const li = document.createElement("li");
+    li.textContent = `${a.id}. ${a.kind}${a.text ? ": " + a.text : ""}${a.part && sheetShown ? " (on " + a.part + ")" : ""}`;
+    const del = document.createElement("button");
+    del.textContent = "×";
+    del.setAttribute("aria-label", "Delete mark " + a.id);
+    del.onclick = () => deleteMark(a.id);
+    li.appendChild(del);
+    ul.appendChild(li);
+  }
+  box.append(h, ul);
+}
+function verdictBlock(p) {
+  const div = document.createElement("div");
+  div.className = "verdict";
+  const v = notes.verdicts[p.id];
+  const note = document.createElement("input");
+  note.placeholder = "Note with the verdict";
+  note.setAttribute("aria-label", "Verdict note");
+  note.value = v ? v.note : "";
+  const set = (verdict) => {
+    if (verdict) notes.verdicts[p.id] = { verdict, note: note.value.trim(), part_hash: p.hash,
+      date: new Date().toLocaleDateString("en-CA") };
+    else delete notes.verdicts[p.id];
+    saveNotes(); renderDetail(false); renderList();
+  };
+  for (const [kind, label] of [["approve", "Approve"], ["reject", "Reject"]]) {
+    const b = document.createElement("button");
+    b.className = kind + (v && v.verdict === kind ? " on" : "");
+    b.textContent = label;
+    b.onclick = () => set(kind);
+    div.appendChild(b);
+  }
+  if (v) {
+    const c = document.createElement("button");
+    c.textContent = "Clear";
+    c.onclick = () => set(null);
+    div.appendChild(c);
+  }
+  note.onchange = () => { if (notes.verdicts[p.id]) { notes.verdicts[p.id].note = note.value.trim(); saveNotes(); } };
+  div.appendChild(note);
+  return div;
+}
+function exportDoc() {
+  return {
+    format: "bv-review-annotations", version: 1,
+    plan: { id: D.plan.id, title: D.plan.title }, build: { hash: D.build.hash, tool: D.tool },
+    exported: new Date().toISOString(),
+    annotations: notes.annotations, verdicts: notes.verdicts,
+  };
+}
+function exportNotes() {
+  const text = JSON.stringify(exportDoc(), null, 1);
+  try {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = `${D.plan.id}-review-${new Date().toLocaleDateString("en-CA")}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    $("notemsg").textContent = "Downloaded. If nothing came, use Copy.";
+  } catch (e) { $("notemsg").textContent = "Download blocked here: use Copy."; }
+}
+function copyNotes() {
+  const text = JSON.stringify(exportDoc(), null, 1);
+  const done = () => { $("notemsg").textContent = "Copied: paste it into the session."; };
+  const fallback = () => {
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); done(); } catch (e) { $("notemsg").textContent = "Copy failed."; }
+    t.remove();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+}
+$("annform").addEventListener("submit", (e) => { e.preventDefault(); saveMark(); });
+$("anncancel").onclick = cancelMark;
+$("export").onclick = exportNotes;
+$("copy").onclick = copyNotes;
+saveNotes();
 
 // --- Wiring ---
 function setT(t) {

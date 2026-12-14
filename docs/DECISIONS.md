@@ -911,3 +911,17 @@ tip ribs, private repo). Each had its own cause; each fix has a synthetic test.
   the paper (its 99th percentile); scans keep Otsu. Topsy W2 mean 5.57 -> 0.004 mm. 20
   assumed.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: Review notes (annotations and verdicts)
+
+- Question: how marks made on a static, offline review page get back to a session, and how
+  a verdict is kept from approving a part that changed after the owner looked at it.
+- Decisions: (1) One exported JSON file (download, or copy where downloads are blocked);
+  marks kept in localStorage meanwhile. (2) Marks in sheet units, the frame every tool
+  shares, plus part mm when made on a part. (3) Each verdict carries a hash of the part
+  file; `bv annotations --apply` writes only verdicts whose part is unchanged, and never
+  without `--apply`. (4) A `missing` box becomes a region proposal, not a region: Claude
+  still segments and traces it. (5) Kinds kept to five; free text carries the rest.
+- Why: works on a downloaded file on a phone with no server; the hash rule keeps "only the
+  owner approves" true for the part as cut.
+- Status: Claude, owner review pending.
