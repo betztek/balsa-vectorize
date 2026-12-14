@@ -168,3 +168,88 @@ def test_real_mouse_click_opens_a_part_on_the_sheet(browser, page_url):
     expect(page.locator("#dtitle")).not_to_have_text(first)
     assert errors == []
     ctx.close()
+
+
+def _plan_dir(page_url):
+    """The synthetic plan behind the module's page: <tmp>/plan next to <tmp>/site."""
+    return Path(page_url.removeprefix("file://")).parent.parent / "plan"
+
+
+def test_marks_and_verdicts_export_and_read_back(browser, page_url, tmp_path):
+    """Box a part on the full-size sheet as missing, pin a part, approve it, export: the
+    file reads back with `bv annotations`, the box around the part's place on the sheet."""
+    import json
+
+    import numpy as np
+    import yaml
+
+    from balsa_vectorize.annotations import read
+    from balsa_vectorize.part import outline_polyline
+
+    ctx, page, errors = _open(browser, page_url, DESKTOP)
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    page.locator("#tab-sheets").click()
+    page.locator(".open-sheet").first.click()
+    page.locator("#annotate").click()
+    target = page.locator("#view path.part").nth(1)  # parts are drawn in id order: f1, r1
+    # The outline's own box (Playwright's bounding_box adds the stroke).
+    box = target.evaluate(
+        "e => { const r = e.getBoundingClientRect();"
+        " return {x: r.left, y: r.top, width: r.width, height: r.height}; }")
+    page.mouse.move(box["x"], box["y"])
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=4)
+    page.mouse.move(box["x"] + box["width"], box["y"] + box["height"], steps=4)
+    page.mouse.up()
+    expect(page.locator("#annform")).to_be_visible()
+    expect(page.locator("#annkind")).to_have_value("missing")
+    page.locator("#anntext").fill("R1 again")
+    page.locator("#annsave").click()
+    expect(page.locator("#view .note")).to_have_count(1)
+    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1 · sheet1.png")  # annotating didn't navigate
+
+    # A part: pin it, approve it.
+    page.locator("#annotate").click()  # off, so a click opens the part
+    page.locator("#view path.part").nth(1).dispatch_event("click")
+    expect(page.locator("#dtitle")).to_have_text("R1 · r1")
+    page.locator("#annotate").click()
+    stage = page.locator("#view").bounding_box()
+    page.mouse.click(stage["x"] + stage["width"] / 2, stage["y"] + stage["height"] / 2)
+    page.locator("#annkind").select_option("note")
+    page.locator("#anntext").fill("check the nose")
+    page.locator("#annsave").click()
+    page.locator(".verdict .approve").click()
+    expect(page.locator(".verdict .approve.on")).to_have_count(1)
+
+    # Kept across a reload.
+    page.reload()
+    expect(page.locator("#notecount")).to_have_text("2 marks, 1 verdict")
+
+    with page.expect_download() as dl:
+        page.locator("#export").click()
+    f = tmp_path / "notes.json"
+    dl.value.save_as(f)
+    assert errors == []
+    ctx.close()
+
+    plan_path = _plan_dir(page_url) / "plan.yaml"
+    r = read(f, plan_path)
+    assert r["build"]["same"] and r["warnings"] == []
+    (region,) = r["regions"]
+    assert region["label"] == "R1 again"
+    # The box sits on R1's place on the sheet: its outline in sheet px, from the part's
+    # stored transform (the generator's), to within a few px (the screen's resolution).
+    plan = yaml.safe_load(plan_path.read_text())
+    part = json.loads((plan_path.parent / "parts" / "r1.json").read_text())
+    m = np.asarray(part["provenance"]["transform"])
+    inv = np.linalg.inv(m[:, :2])
+    px = (np.asarray(outline_polyline(part, plan)) - m[:, 2]) @ inv.T
+    expected = [*px.min(axis=0), *px.max(axis=0)]
+    assert np.abs(np.asarray(region["box_px"]) - expected).max() < 8
+    (note,) = r["issues"]
+    assert note["kind"] == "note" and note["part"] == "r1"
+    # The pin's part mm and sheet px are the same point.
+    sheet_px = np.asarray(note["point"])
+    assert np.allclose(m[:, :2] @ sheet_px + m[:, 2], note["part_mm"]["point"], atol=1e-3)
+    assert r["verdicts"][0]["verdict"] == "approve" and r["verdicts"][0]["part_unchanged"]

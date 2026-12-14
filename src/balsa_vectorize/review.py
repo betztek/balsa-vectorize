@@ -20,6 +20,7 @@ from PIL import Image
 from scipy import ndimage
 
 from balsa_vectorize import __version__
+from balsa_vectorize.annotations import build_hash, part_hash
 from balsa_vectorize.geometry import flatten
 from balsa_vectorize.metrics import contour_error, distances_to, register, resample
 from balsa_vectorize.part import hole_polylines, notch_geometry, notches, outline_polyline
@@ -325,6 +326,9 @@ def _part_view(part, plan, sheet, refs):
                         for h in hole_polylines(part)],
         "sheet_to_image": to_img,
         "mm_per_unit": mm_per_unit,
+        # For marks made on the page (annotations): its image px to part mm, to sheet units.
+        "image_to_part": _invert(part_to_img),
+        "image_to_sheet": _invert(to_img),
     }
 
 
@@ -359,7 +363,9 @@ def _views(plan_path, parts_dir=None, reference_dirs=None):
             continue
         if sid not in opened:
             opened[sid] = _open_sheet(plan_dir, sheets[sid])
-        views.append(_part_view(part, plan, opened[sid], refs))
+        view = _part_view(part, plan, opened[sid], refs)
+        view["hash"] = part_hash(f)
+        views.append(view)
     views.sort(key=lambda v: v["id"])
     return views, opened, plan
 
@@ -371,6 +377,10 @@ def _jpeg_uri(image, quality=JPEG_QUALITY):
     buf = io.BytesIO()
     image.save(buf, "JPEG", quality=quality, optimize=True)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def _matrix(m, nd=8):
+    return [[round(float(x), nd) for x in row] for row in np.asarray(m).tolist()]
 
 
 def _round(pts, nd=2):
@@ -389,6 +399,7 @@ def _sheet_image(sheet, views):
     image, to_img = sheet.render([0, 0, w, h], px_per_unit)
     from_img = _invert(to_img)
     data = {
+        "to_sheet": _matrix(from_img),
         "image": _jpeg_uri(image, SHEET_JPEG_QUALITY),
         "width": image.width,
         "height": image.height,
@@ -450,7 +461,10 @@ def _page_part(v, context):
         "notches": [dict(n, poly=_round(n["poly"])) for n in v["notches"]],
         "axes": _round(v["axes_px"]),
         "reference": ref,
-        "context": {"matrix": [[round(x, 6) for x in row] for row in context.tolist()]},
+        "context": {"matrix": _matrix(context)},
+        "hash": v["hash"],
+        "to_part": _matrix(v["image_to_part"]),
+        "to_sheet": _matrix(v["image_to_sheet"]),
     }
 
 
@@ -493,6 +507,7 @@ def build_page(plan_path, out_dir, parts_dir=None, reference_dirs=None):
     data = {
         "plan": {"id": plan["id"], "title": plan.get("title", plan["id"])},
         "tool": {"name": "bv review-page", "version": __version__},
+        "build": {"hash": build_hash(plan_path, {v["id"]: v["hash"] for v in views})},
         "tolerance_mm": 0.2,
         "sheets": sheet_data + _other_pages(Path(plan_path).parent, plan),
         "parts": [_page_part(v, context[v["id"]]) for v in views],

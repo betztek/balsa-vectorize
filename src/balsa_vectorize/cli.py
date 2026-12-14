@@ -253,6 +253,17 @@ def build_parser():
         action="append",
         help="reference part directory, repeatable (default: each folder in the plan's reference/)",
     )
+    an = sub.add_parser(
+        "annotations", help="read a review page's exported marks and verdicts (REVIEW-PAGE.md)"
+    )
+    an.add_argument("file", help="the JSON file the review page exported")
+    an.add_argument("--plan", required=True, help="plan.yaml the page was built from")
+    an.add_argument("--parts", help="part files directory (default: the plan's parts/)")
+    an.add_argument(
+        "--apply",
+        action="store_true",
+        help="write verdicts into unchanged part files (approve sets status approved)",
+    )
     return parser
 
 
@@ -390,6 +401,23 @@ def _import_dxf(args):
     report["labels"] = {p["id"]: p["label"] for p in result["parts"] if p["label"]}
     report["out"] = str(out)
     _emit(report)
+
+
+def _annotations(args):
+    from pathlib import Path
+
+    from balsa_vectorize.annotations import AnnotationError, apply_verdicts, read
+
+    try:
+        report = read(args.file, args.plan, args.parts)
+        if args.apply:
+            parts = Path(args.parts) if args.parts else Path(args.plan).parent / "parts"
+            report["applied"] = apply_verdicts(report, parts)
+    except (AnnotationError, FileNotFoundError) as e:
+        _emit({"error": {"code": "bad_annotations", "message": str(e)}})
+        return 1
+    _emit(report)
+    return 0
 
 
 def _review_page(args):
@@ -703,6 +731,8 @@ def main(argv=None):
         return _import_dxf(args)
     if args.command == "review-page":
         return _review_page(args)
+    if args.command == "annotations":
+        return _annotations(args)
     if args.command == "trace-vector":
         return _trace_vector(args)
     if args.command == "make-part":
