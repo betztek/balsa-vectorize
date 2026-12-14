@@ -658,4 +658,7 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   least 0.5 mm, the part past the mouth fills 75% of its rectangle, walls within 30 deg.
 - Result: on the Mosquito scan B4, B6, B7 get 8 notches each, B5 7, B2 6, B1 and B3 5.
   A mouth across a real corner is still dropped with a flag.
+- Also: both detectors now drop, with a flag, a notch that `cut_notches` refuses (with
+  its angle, together with the notches already kept on its edge), so a part file never
+  holds a notch that export would refuse. The full test suite kept all its notches.
 - Status: Claude, owner review pending.

@@ -157,6 +157,9 @@ def cut_notches(start, segments, notches):
         edge_notches = sorted(by_edge[i])
         for k, (pos, depth, width, angle) in enumerate(edge_notches):
             m, t, n = edge_frame(p0, seg, pos)
+            if abs(angle) >= 80.0:
+                raise ValueError(f"notch at {pos} mm on edge {i}: walls turned {angle} deg, "
+                                 "under 80 either way")
             if angle:
                 t, n = _turn(t, angle), _turn(n, angle)
             # Along a line edge the mouth spans width / cos(angle); near enough on an arc

@@ -324,15 +324,19 @@ def _features(found, start, new, plan):
             "wins a tie). Check which the plan means"
         )
     start, new, notches = _off_seam(start, new, notches)
+    def cut(fs):
+        cut_notches(start, new, [(f["edge"], f["position_mm"], f["depth_mm"],
+                                  notch_width(f, plan), f.get("angle_deg", 0.0)) for f in fs])
+
     kept = []
-    for f in notches:
+    for f in sorted(notches, key=lambda f: (f["edge"], f["position_mm"])):
         try:
-            cut_notches(start, new, [(f["edge"], f["position_mm"], f["depth_mm"],
-                                      notch_width(f, plan))])
+            cut(kept + [f])  # with those kept so far: overlaps on one edge count too
             kept.append(f)
         except ValueError as e:
             flags.append(f"notch {f['position_mm']:.2f} mm along edge {f['edge']} can't be "
                          f"cut ({e}): not kept")
+    kept.sort(key=lambda f: notches.index(f))
     return {"outline": {"start": start, "segments": new}, "notches": kept, "flags": flags}
 
 

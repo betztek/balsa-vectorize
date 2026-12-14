@@ -119,7 +119,8 @@ its leading edge on the left that is the rib rule; other ribs are not yet turned
 - `angle_deg` (optional, default 0): how far the walls turn from the edge's inward normal
   at the notch centre, counterclockwise positive (y up). The walls stay parallel and the
   floor square to them; the width is measured square to the walls, and `depth_mm` runs
-  along the walls from the edge at `position_mm` to the floor. A former's longeron
+  along the walls from the edge at `position_mm` to the floor. Under 80 deg either way.
+  Only mouths are checked for overlap, not turned walls. A former's longeron
   notches run along the fuselage, not square to the former's edge (Guillow's half
   formers). `docs/DECISIONS.md`, 2026-12-14.
 - `across` (optional): which side of the mated strip crosses the notch, `thickness`

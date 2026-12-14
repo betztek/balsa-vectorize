@@ -7,6 +7,7 @@ mouth corners are where the walls cross y = 0, the floor corners centre + n * 4 
 
 import math
 
+import numpy as np
 import pytest
 
 from balsa_vectorize.geometry import cut_notches, flatten
@@ -65,3 +66,29 @@ def test_notch_geometry_turns_the_inward_direction():
     (g,) = notch_geometry(part, {"materials": [], "fit": {"default": {"fit_mm": 0.0}}})
     assert g["inward"] == pytest.approx(list(N))
     assert g["centre"] == pytest.approx([10.0, 0.0])
+
+
+def test_a_turned_notch_near_an_edge_end_is_checked_as_turned():
+    """The tracer keeps a notch only if it can be cut: that check must use its angle. At
+    x = 18.9 a square 2 mm notch fits the 20 mm edge (17.9 to 19.9); turned 40 deg its
+    mouth runs 18.9 +- 1.31 mm, off the edge's end, where the next edge turns up."""
+    from balsa_vectorize.notch import _features
+
+    plan = {"materials": [{"id": "s", "kind": "strip", "nominal_thickness_mm": 2.0,
+                           "width_mm": 2.0}], "fit": {"default": {"fit_mm": 0.0}}}
+    walls = np.array([-math.sin(math.radians(40)), math.cos(math.radians(40))])
+    # On the bottom edge of SQUARE, mouth corners where 40 deg walls 2 mm apart cross y = 0.
+    half = 1.0 / math.cos(math.radians(40))
+    m0, m1 = np.array([18.9 - half, 0.0]), np.array([min(18.9 + half, 20.0), 0.0])
+    m0[0] = 18.9 - (m1[0] - 18.9)  # keep the mouth centred on the edge
+    got = _features([(m0, m1, 1.0, 2.0, walls)], SQUARE["start"],
+                    [dict(s) for s in SQUARE["segments"]], plan)
+    turned = [n for n in got["notches"] if n.get("angle_deg")]
+    for n in turned:
+        cut_notches(SQUARE["start"], SQUARE["segments"],
+                    [(n["edge"], n["position_mm"], n["depth_mm"], 2.0, n["angle_deg"])])
+
+
+def test_walls_turned_to_the_edge_are_refused():
+    with pytest.raises(ValueError):
+        cut_notches(SQUARE["start"], SQUARE["segments"], [(0, 10.0, 4.0, 2.0, 85.0)])
