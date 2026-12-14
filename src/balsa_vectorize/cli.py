@@ -94,6 +94,12 @@ def build_parser():
         help="with --plan: boxes drawn on the outline, as wide as a material, are notches",
     )
     tr.add_argument(
+        "--notch-boxes",
+        action="store_true",
+        help="with --fit: boxes drawn inside a part on a continuous outline (old kit plans' "
+        "notches) are cut from it",
+    )
+    tr.add_argument(
         "--cells",
         action="store_true",
         help="trace every paper cell on its own (parts sharing lines); all cells returned",
@@ -407,7 +413,7 @@ def _trace(args):
     elif args.cells or args.border:
         outlines = trace_cells(grey, dpi=dpi, border=args.border)
     else:
-        outlines = trace_sheet(grey, dpi=dpi)
+        outlines = trace_sheet(grey, dpi=dpi, notch_boxes=args.notch_boxes)
     if args.fit:
         from balsa_vectorize.fit import drawing_tolerance, fit_outline, gap_flags
         from balsa_vectorize.holes import fit_hole
@@ -428,6 +434,12 @@ def _trace(args):
         for o in outlines:
             untrusted = [q for b in o.get("bridges_px", []) for q in to_mm(b)]
             pts = to_mm(o["outline_px"])
+            if o.get("notch_boxes_px"):
+                from balsa_vectorize.notch import cut_boxes
+
+                scale = abs(np.linalg.det(t[:, :2])) ** 0.5
+                pts = cut_boxes(pts, [to_mm(b) for b in o["notch_boxes_px"]],
+                                o["stroke_px"] * scale)
             tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
             if args.tol == "auto" and o.get("rounding_px"):
                 # --fill rounds outside corners by rounding_px; don't fit those curves.

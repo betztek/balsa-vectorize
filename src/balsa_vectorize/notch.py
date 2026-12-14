@@ -322,3 +322,37 @@ def _off_seam(start, segs, notches):
 
 def _cross(a, b):
     return float(a[0] * b[1] - a[1] * b[0])
+
+
+def cut_boxes(outline_mm, boxes_mm, stroke_mm):
+    """The outline polyline with notch boxes cut out of it (bv trace --notch-boxes): each box
+    drawn inside the part on a continuous outline is a notch to cut. The box is pushed out
+    through the outline stroke (along the direction from its centre to the nearest outline
+    point) so the cut opens the mouth; its sides and floor stay where they are drawn.
+    Returns the new polyline, same winding as the input."""
+    from shapely.geometry import LineString, MultiPoint, Polygon
+    from shapely.geometry.polygon import orient
+    from shapely.ops import nearest_points
+
+    ring = np.asarray(outline_mm, dtype=float)
+    part = Polygon(ring).buffer(0)
+    sign = 1.0 if Polygon(ring).exterior.is_ccw else -1.0
+    edge = LineString(np.vstack([ring, ring[:1]]))
+    for box in boxes_mm:
+        b = Polygon(np.asarray(box, dtype=float)).buffer(0)
+        if b.is_empty:
+            continue
+        c = b.centroid
+        near = nearest_points(edge, c)[0]
+        v = np.array([near.x - c.x, near.y - c.y])
+        reach = float(np.hypot(*v))
+        if reach == 0:
+            continue
+        push = v / reach * (2 * stroke_mm + 0.2)
+        pts = np.asarray(b.exterior.coords)
+        cut = MultiPoint(np.vstack([pts, pts + push])).convex_hull
+        part = part.difference(cut)
+        if part.geom_type != "Polygon":
+            part = max(part.geoms, key=lambda g: g.area)
+    out = orient(part, sign=sign)
+    return np.asarray(out.exterior.coords)[:-1]

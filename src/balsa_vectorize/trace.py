@@ -31,6 +31,8 @@ DASH_TURN_DEG = 20.0  # dashes of one line run the same way within this (assumed
 MIN_SPECK_MM2 = 0.05  # ink blobs smaller than this are noise
 MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed)
 MIN_HOLE_MM = 2.0  # narrower paper regions are hatching gaps, not holes (assumed)
+NOTCH_BOX_MIN_MM = 0.8  # notch boxes (--notch-boxes): a cell this long or longer (assumed)
+NOTCH_BOX_MAX_MM = 15.0  # ... and no longer than this; larger cells are part body (assumed)
 MM_PER_IN = 25.4
 ZOOM = 4  # sub-pixel refinement of each part's outline
 MAX_ZOOMED_PX = 40e6  # larger crops refine less (memory); at 600 dpi 1 px is 0.04 mm
@@ -298,15 +300,31 @@ def _loop_around(g, cell, bridges, threshold, width, beyond=None, z=ZOOM):
     return max(contours, key=len) if contours else None
 
 
-def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
-    """Centreline loops of the holes in one part's crop, sheet px."""
+def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0, boxes=False):
+    """Centreline loops of the holes in one part's crop, sheet px. With boxes, also the
+    loops of notch boxes: small paper cells standing on the outline stroke from inside,
+    other than the part's body (the largest cell). Returns (holes, boxes)."""
     paper = reg & ~ink
     labels, n = ndimage.label(paper)
+    sizes = ndimage.sum(paper, labels, range(1, n + 1)) if n else []
+    body = int(np.argmax(sizes)) + 1 if n else 0
     g = None
-    loops = []
+    loops, box_loops = [], []
     for k in range(1, n + 1):
         hole = labels == k
-        if dist_out[hole].min() <= width + 1.5:  # touches the outline stroke: part body
+        if dist_out[hole].min() <= width + 1.5:  # touches the outline stroke
+            if not boxes or k == body:
+                continue
+            rows, cols = np.nonzero(hole)
+            extent = max(rows.max() - rows.min(), cols.max() - cols.min()) + 1
+            if not (NOTCH_BOX_MIN_MM * px_per_mm <= extent <= NOTCH_BOX_MAX_MM * px_per_mm):
+                continue
+            if g is None:
+                g = ndimage.zoom(grey, ZOOM, order=1, grid_mode=True, mode="nearest")
+                bridges = ndimage.binary_dilation(ink & ~raw) & reg
+            loop = _loop_around(g, hole, bridges, threshold, width)
+            if loop is not None:
+                box_loops.append(_to_sheet(loop, r0, c0).tolist())
             continue
         if 2 * ndimage.distance_transform_edt(hole).max() < MIN_HOLE_MM * px_per_mm:
             continue
@@ -316,7 +334,7 @@ def _holes(grey, reg, ink, raw, dist_out, width, threshold, px_per_mm, r0, c0):
         loop = _loop_around(g, hole, bridges, threshold, width)
         if loop is not None:
             loops.append(_to_sheet(loop, r0, c0).tolist())
-    return loops
+    return loops, box_loops
 
 
 INKS = ("grey", "blue", "red", "green")
@@ -342,9 +360,11 @@ def ink_image(rgb, ink="grey", thicken=1):
     return grey
 
 
-def trace_sheet(image, dpi=300):
+def trace_sheet(image, dpi=300, notch_boxes=False):
     """Outlines of the parts on a sheet: [{"outline_px": [[u, v], ...], "stroke_px": w,
-    "bridges_px": [[[u0, v0], [u1, v1]], ...], "holes_px": [[[u, v], ...], ...], "flags": [...]}], in sheet px."""
+    "bridges_px": [[[u0, v0], [u1, v1]], ...], "holes_px": [[[u, v], ...], ...], "flags": [...]}], in sheet px.
+    With notch_boxes, each part also gets "notch_boxes_px": boxes drawn inside it on its
+    outline (an old kit plan's notches), for the caller to cut."""
     raw, threshold = ink_mask(image, dpi)
     ink, bridges = bridge_gaps(raw, dpi)
     outside = outside_mask(ink)
@@ -381,7 +401,7 @@ def trace_sheet(image, dpi=300):
         if not contours:  # an enclosed sliver thinner than half a stroke: not a part
             continue
         uv = _to_sheet(max(contours, key=len), r0, c0)
-        holes = _holes(
+        holes, boxes = _holes(
             np.pad(np.asarray(image, dtype=float)[crop], 1, mode="constant", constant_values=255),
             reg,
             np.pad(ink[crop], 1),
@@ -392,6 +412,7 @@ def trace_sheet(image, dpi=300):
             px_per_mm,
             r0,
             c0,
+            boxes=notch_boxes,
         )
         # Bridged breaks: where the outline is drawn by us, not by the plan. (row, col) of
         # pixel centres -> sheet px.
@@ -412,6 +433,7 @@ def trace_sheet(image, dpi=300):
                 "bridges_px": mine,
                 "holes_px": holes,
                 "flags": flags,
+                **({"notch_boxes_px": boxes} if notch_boxes else {}),
             }
         )
     return out
