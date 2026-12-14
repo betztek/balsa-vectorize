@@ -34,6 +34,7 @@ JPEG_QUALITY = 80
 WEAK_MM = 0.5  # a best reference match with a larger mean is no match (assumed)
 TIE_RATIO = 0.2  # a different runner-up this close to the best makes the match ambiguous
 CANDIDATES = 4  # references registered per part, picked by area and perimeter
+SCREEN_MM = 0.5  # sample spacing when screening candidates (metrics.register)
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 
 
@@ -210,12 +211,15 @@ def _match_reference(poly, refs):
         return abs(math.log(r["area"] / area)) + abs(math.log(r["perimeter"] / perim))
 
     scored = []
-    for r in sorted(refs, key=gap)[:CANDIDATES]:
-        reg = register(poly, r["poly"])
+    for r in sorted(refs, key=gap)[:CANDIDATES]:  # screened coarsely, the best refined
+        reg = register(poly, r["poly"], sample_mm=SCREEN_MM)
         err = contour_error(reg["points"], r["poly"])
         scored.append((err["mean_mm"], err["max_mm"], r, reg))
     scored.sort(key=lambda s: s[0])
-    mean, mx, best, reg = scored[0]
+    best = scored[0][2]
+    reg = register(poly, best["poly"])
+    err = contour_error(reg["points"], best["poly"])
+    mean, mx = err["mean_mm"], err["max_mm"]
     out = {"id": best["id"], "label": best["label"], "set": best["set"],
            "mean_mm": round(mean, 4), "max_mm": round(mx, 4), "mirror": bool(reg["mirror"])}
     runner = next((s for s in scored[1:] if not _same_shape(s[2], best)), None)

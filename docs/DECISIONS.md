@@ -823,7 +823,8 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   crop's Otsu threshold, taken to that pixel's edge (centre less half a pixel); known to
   about a pixel. Colour scans (blue ink) are read as grey. (4) Reference pairing:
   the 4 references closest in area and perimeter are registered (rotation, shift, mirror,
-  no scale), best symmetric mean wins; ambiguous when a different shape (another label,
+  no scale) at a coarse 0.5 mm sampling, and the best is registered again at full
+  sampling (Mr Mulligan's 77 parts: about 4 min, from over 15); ambiguous when a different shape (another label,
   or area or perimeter off by more than 0.1%) is within 20% + 0.005 mm of the best; weak
   over 0.5 mm. Both thresholds assumed. (5) Deviation against a confident reference is the
   distance from each traced sample to the placed reference outline (one-sided). (6) The

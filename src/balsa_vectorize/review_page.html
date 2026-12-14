@@ -329,8 +329,10 @@ function renderDetail(resetView) {
   info(p);
 }
 function open(id) {
-  if (location.hash !== "#" + encodeURIComponent(id)) location.hash = encodeURIComponent(id);
-  else route();
+  // pushState, so the phone's back button returns to the list; it fires no hashchange.
+  if (location.hash !== "#" + encodeURIComponent(id))
+    history.pushState(null, "", "#" + encodeURIComponent(id));
+  route();
 }
 function route() {
   const id = decodeURIComponent(location.hash.slice(1));
@@ -426,6 +428,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Escape") location.hash = "";
 });
 window.addEventListener("hashchange", route);
+window.addEventListener("popstate", route);
 $("title").textContent = D.plan.title;
 $("foot").textContent = `${D.parts.length} parts · ${D.tool.name} ${D.tool.version}`;
 renderChips();

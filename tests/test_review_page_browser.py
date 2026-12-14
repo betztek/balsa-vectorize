@@ -3,6 +3,7 @@ no script errors, the part list renders, a part opens with its layers, toggles w
 
 import pytest
 from playwright import sync_api
+from playwright.sync_api import expect
 
 from balsa_vectorize.degrade import Degrade
 from balsa_vectorize.review import build_page
@@ -41,32 +42,32 @@ def _open(browser, url, viewport):
 def test_phone_list_then_part(browser, page_url):
     ctx, page, errors = _open(browser, page_url, PHONE)
     cards = page.locator(".card")
-    assert cards.count() == 2
-    assert not page.locator("#detail").is_visible()  # phone: the list first
+    expect(cards).to_have_count(2)
+    expect(page.locator("#detail")).to_be_hidden()  # phone: the list first
     cards.first.click()
-    assert page.locator("#detail").is_visible()
-    assert not page.locator("#listpane").is_visible()
-    assert page.locator("#view image").count() == 1
+    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#listpane")).to_be_hidden()
+    expect(page.locator("#view image")).to_have_count(1)
     assert page.locator("#view path").count() >= 1
     # Hide the scan: its image leaves the drawing.
     page.locator('.chip[data-layer="scan"]').click()
-    assert page.locator("#view image").count() == 0
-    # Back to the list (the phone's back button goes through the URL hash too).
+    expect(page.locator("#view image")).to_have_count(0)
+    # The phone's back button returns to the list.
     page.go_back()
-    assert page.locator("#listpane").is_visible()
+    expect(page.locator("#listpane")).to_be_visible()
     assert errors == []
     ctx.close()
 
 
 def test_desktop_two_panes_and_keys(browser, page_url):
     ctx, page, errors = _open(browser, page_url, DESKTOP)
-    assert page.locator("#listpane").is_visible()
-    assert page.locator("#detail").is_visible()  # desktop opens the worst part beside the list
+    expect(page.locator("#listpane")).to_be_visible()
+    expect(page.locator("#detail")).to_be_visible()  # desktop opens the worst part beside it
     first = page.locator("#dtitle").text_content()
     page.keyboard.press("ArrowRight")
-    assert page.locator("#dtitle").text_content() != first
+    expect(page.locator("#dtitle")).not_to_have_text(first)
     page.locator("#tab-sheets").click()
-    assert page.locator(".sheet svg path").count() == 2
+    expect(page.locator(".sheet svg path")).to_have_count(2)
     assert errors == []
     ctx.close()
 
