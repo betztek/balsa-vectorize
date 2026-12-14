@@ -21,8 +21,15 @@ def notch_width(notch, plan):
         size = mated.get("measured_thickness_mm") or mated["nominal_thickness_mm"]
     elif across == "width":
         size = mated.get("measured_width_mm") or mated["width_mm"]
+    elif across == "diagonal":  # a strip set on edge (turned 45 deg): across its corners
+        t = mated.get("measured_thickness_mm") or mated["nominal_thickness_mm"]
+        w = mated.get("measured_width_mm") or mated.get("width_mm")
+        if not w:
+            raise ValueError(f"notch across 'diagonal': material {mated['id']!r} has no width")
+        size = math.hypot(t, w)
     else:
-        raise ValueError(f"notch across must be 'thickness' or 'width', not {across!r}")
+        raise ValueError(
+            f"notch across must be 'thickness', 'width' or 'diagonal', not {across!r}")
     return size + fit_for(notch["mates"], plan)["fit_mm"]
 
 
@@ -53,18 +60,22 @@ def notch_geometry(part, plan):
                 "inward": list(inward),  # left of travel on a CCW outline
                 "width_mm": notch_width(n, plan),
                 "depth_mm": n["depth_mm"],
+                "shape": n.get("shape", "rect"),
             }
         )
     return out
 
 
+def notch_cut(n, plan):
+    """A notch feature as cut_notches takes it: (edge, position, depth, width, angle, shape)."""
+    return (n["edge"], n["position_mm"], n["depth_mm"], notch_width(n, plan),
+            n.get("angle_deg", 0.0), n.get("shape", "rect"))
+
+
 def outline_polyline(part, plan):
     """The part's outline with its notches cut, flattened to a closed polyline in mm."""
     o = part["outline"]
-    cuts = [
-        (n["edge"], n["position_mm"], n["depth_mm"], notch_width(n, plan), n.get("angle_deg", 0.0))
-        for n in notches(part)
-    ]
+    cuts = [notch_cut(n, plan) for n in notches(part)]
     return flatten(o["start"], cut_notches(o["start"], o["segments"], cuts))
 
 

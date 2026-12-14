@@ -19,7 +19,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from balsa_vectorize.geometry import arc_center, arc_sweep, cut_notches, edge_frame, segment_points
-from balsa_vectorize.part import fit_for, notch_width
+from balsa_vectorize.part import fit_for, notch_cut
 
 ANGLE_TOL_DEG = 12.0  # walls and floor against the edge's normal and direction
 STRAIGHT_MM = 0.1  # a segment straying less than this from its chord counts as straight
@@ -325,8 +325,7 @@ def _features(found, start, new, plan):
         )
     start, new, notches = _off_seam(start, new, notches)
     def cut(fs):
-        cut_notches(start, new, [(f["edge"], f["position_mm"], f["depth_mm"],
-                                  notch_width(f, plan), f.get("angle_deg", 0.0)) for f in fs])
+        cut_notches(start, new, [notch_cut(f, plan) for f in fs])
 
     kept = []
     for f in sorted(notches, key=lambda f: (f["edge"], f["position_mm"])):

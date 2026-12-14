@@ -710,3 +710,15 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   stay 2.0-3.8 mm: their traced tips are blunt (about 1.5 mm across), not points.
 - Status: Claude, owner review pending.
 
+## 2026-12-14: V notches in the part model
+
+- Question: KK Cadet's leading edge is a 1/8 in square strip "set on edge" (turned 45
+  deg), seated in a V cut into each rib's nose. The model's notch is a rectangle.
+- Options: (A) a new feature type; (B) a `shape` on `notch` (`rect` | `v`) and a third
+  `across`, `diagonal`, so the width still comes from the mated strip.
+- Decision: B. The width stays computed (across the strip's corners + fit), the depth is
+  stored as for any notch, and everything that handles notches (compare, export) keeps
+  working. A V only on a line edge, walls not turned, not spilling past its edge: the
+  cases a traced nose needs first. Detection is not done yet (STATUS).
+- Status: Claude, owner review pending.
+

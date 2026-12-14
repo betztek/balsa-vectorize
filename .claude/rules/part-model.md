@@ -125,6 +125,13 @@ its leading edge on the left that is the rib rule; other ribs are not yet turned
   formers). `docs/DECISIONS.md`, 2026-12-14.
 - `across` (optional): which side of the mated strip crosses the notch, `thickness`
   (default, a spar on edge) or `width` (a spar laid flat). `docs/DECISIONS.md`, 2026-12-12.
+- `across: diagonal`: a strip set on edge (turned 45 deg, a leading edge "set on edge"):
+  the width is across its corners, sqrt(thickness^2 + width^2). `docs/DECISIONS.md`,
+  2026-12-14.
+- `shape` (optional): `rect` (default) or `v`. A V's walls run straight from the mouth
+  corners (width apart, on the edge) to an apex `depth_mm` in from the edge at
+  `position_mm`; seated to its centre a square strip on edge needs depth = width / 2
+  (90 deg). Line edges only, no `angle_deg`, no spill past the edge (assumed, 2026-12-14).
 - Width = that side of the mated material (`measured_*` when set, else nominal) + fit.
 - A traced notch whose width matches no material has `mates: null` and
   `measured_width_mm`, and its part carries a flag, until a person picks the material.
