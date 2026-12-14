@@ -268,10 +268,12 @@ def test_faces_ignore_dots_when_closing_line_ends(tmp_path):
     assert out["faces"] == 3
 
 
-@pytest.mark.parametrize("short", [0.013, 0.027, 0.041, 0.063, 0.077])
+@pytest.mark.parametrize("short", [-0.009, -0.004, -0.000003, 0.0, 0.000003, 0.013, 0.027, 0.041, 0.063, 0.077])
 def test_faces_close_a_line_ending_a_hair_off_a_slanted_one(tmp_path, short):
     # RF4 W1: a sheeting line stops a few hundredths short of a slanted line. Its connector
-    # lands on that line between grid points; snapped to the grid, the two can miss.
+    # lands on that line between grid points; snapped to the grid, the two can miss. Or it
+    # ends on the line to within a millionth of a mm: the connector's direction is then
+    # rounding noise and may point away from the line (RF4 W1's nose, 2026-12-14).
     doc = pymupdf.open()
     page = doc.new_page(width=300 * PT, height=200 * PT)
     shape = page.new_shape()
@@ -287,3 +289,46 @@ def test_faces_close_a_line_ending_a_hair_off_a_slanted_one(tmp_path, short):
     args = ["trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale", str(SCALE)]
     out = json.loads(run_cli(*args, "--faces").stdout)
     assert out["faces"] == 3
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.0052, 0.0074, 0.0089, 0.0100])
+@pytest.mark.parametrize("over", [1e-6, -1e-6])
+def test_faces_close_a_line_ending_on_a_slanted_one_to_a_hair(shift, over):
+    # RF4 W1's nose (2026-12-14): the sheeting line ends on the notch line to a millionth
+    # of a mm, a hair past it. The connector's direction is then rounding noise; it pointed
+    # back up the sheeting line, and snapped to the grid neither it nor the line's end
+    # reached the notch line. The sheeting band merged into the rib. Page mm here.
+    from balsa_vectorize import vector_trace as vt
+
+    a, b, y = (43.5 + shift, 0.0), (46.5 + shift, 10.0), 9.25
+    x = a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + over
+    rect = [{"type": "line", "to": p} for p in ([50, 0], [50, 10], [0, 10], [0, 0])]
+    pieces = [((0, 0), rect, True, "r", None),
+              (a, [{"type": "line", "to": list(b)}], False, "s", None),
+              ((0, y), [{"type": "line", "to": [x, y]}], False, "t", None)]
+    _, info = vt._face_parts(pieces, dict.fromkeys("rst", 0.05), (-1, -1, 51, 11), 0.05)
+    assert info["faces"] == 3
+
+
+@pytest.mark.parametrize("gap", [0.0, 1.0])
+def test_faces_flag_a_part_holding_shading_dots(tmp_path, gap):
+    # A sheeting band is drawn as a line inside the rib with stipple dots between it and
+    # the outline. If the line doesn't close the band (a gap the joins don't bridge), the
+    # band merges into the rib: the part then holds shading dots, and says so.
+    doc = pymupdf.open()
+    page = doc.new_page(width=300 * PT, height=200 * PT)
+    shape = page.new_shape()
+    rect = [page_pt(p) for p in ((0.0, 0.0), (100.0, 0.0), (100.0, 20.0), (0.0, 20.0))]
+    shape.draw_polyline(rect + [rect[0]])
+    shape.draw_line(page_pt((0.0, 18.0)), page_pt((100.0 - gap, 18.0)))  # sheeting line
+    for x in range(5, 95, 6):  # stipple in the band
+        d = page_pt((x, 19.0))
+        shape.draw_rect(pymupdf.Rect(d.x, d.y, d.x + 0.1, d.y + 0.1))
+    shape.finish(color=(0, 0, 0), width=0.1, closePath=False)
+    shape.commit()
+    doc.save(tmp_path / "p.pdf")
+    box = f"{ORIGIN[0] - 3},{ORIGIN[1] - 13},{ORIGIN[0] + 53},{ORIGIN[1] + 3}"
+    args = ["trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale", str(SCALE)]
+    body = json.loads(run_cli(*args, "--faces").stdout)["outlines"][0]
+    shaded = [f for f in body["flags"] if "shading dots" in f]
+    assert bool(shaded) == (gap > 0)

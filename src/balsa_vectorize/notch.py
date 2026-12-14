@@ -87,7 +87,8 @@ def _match(width, plan, shape="rect"):
 
 
 def _find(outline, signs=False, plan=None):
-    """Notches as (first segment index, mouth start, mouth end, depth, width). With signs,
+    """Notches as (first segment index, mouth start, mouth end, depth, width, walls' inward
+    direction or None, shorter wall's length). With signs,
     tabs too: three straight segments going out, across and back in (a notch drawn as a
     box standing on the edge); their height is the depth. A tab counts only when its width
     matches a material in the plan: a wider one is part of the outline (a former's body)."""
@@ -124,9 +125,17 @@ def _find(outline, signs=False, plan=None):
         floor_mid = (ends[1][0] + ends[1][1]) / 2
         depth = float((floor_mid - m0) @ nrm)
         width = float(np.hypot(*(m1 - m0)))
+        walls = None
+        if side > 0:
+            # The drawn walls' direction, not the mouth's normal: on a sloping edge the
+            # walls of a spar notch stand square to the chord, not to the edge. Width is
+            # measured square to them, depth along them from the mouth's centre.
+            walls = _unit(w_in - w_out)
+            width = abs(_cross(m1 - m0, walls))
+            depth = float((floor_mid - (m0 + m1) / 2) @ walls)
         if side < 0 and (plan is None or _match(width, plan) is None):
             continue
-        found.append((i, m0, m1, depth, width))
+        found.append((i, m0, m1, depth, width, walls, min(d_in, d_out)))
         used |= set(idx)
     return found
 
@@ -259,7 +268,7 @@ def detect_notches(outline, plan, signs=False):
     segs = outline["segments"]
     found = _find(outline, signs, plan)
     drop = {(i + k) % len(segs) for i, *_ in found for k in range(3)}
-    mouths = {(i + 2) % len(segs): m1 for i, _, m1, _, _ in found}
+    mouths = {(i + 2) % len(segs): m1 for i, _, m1, *_ in found}
     new = []
     for j, s in enumerate(segs):
         if j in drop:
@@ -273,21 +282,73 @@ def detect_notches(outline, plan, signs=False):
         _, m0, _m1, *_ = next(f for f in found if 0 in {(f[0] + k) % len(segs) for k in range(3)})
         start = m0.tolist()
     start, new = _merge_collinear(start, new)
-    new = _merge_arcs(start, new, [(m0, m1) for _, m0, m1, _, _ in found])
+    new = _merge_arcs(start, new, [(m0, m1) for _, m0, m1, *_ in found])
 
-    return _features([(m0, m1, depth, width, None) for _, m0, m1, depth, width in found],
+    # A spar notch's own walls are too short to measure a turn from on a worn scan (5 deg
+    # of wobble on old-print formers): they count when they share an axis with others, or
+    # when they are long (a slot: wobble turns a long wall little).
+    shared = [w for w, _ in _shared_axis([f[5] for f in found])]
+    walls = [w if w is not None else (f[5] if f[5] is not None and f[6] >= OWN_WALLS_MM else None)
+             for f, w in zip(found, shared, strict=True)]
+    return _features([(m0, m1, depth, width, w, "rect", SHARED_KEEP_DEG)
+                      for (_, m0, m1, depth, width, *_), w in zip(found, walls, strict=True)],
                      start, new, plan)
+
+
+OWN_WALLS_MM = 4.0  # walls this long give their own direction, alone (assumed)
+SHARED_AXIS_DEG = 3.0  # notch walls this close in direction share one spar axis (assumed)
+SHARED_KEEP_DEG = 0.1  # a shared axis's turn from an edge's normal is kept from this (assumed)
+
+
+def _shared_axis(walls):
+    """[(walls direction to use, smallest turn to keep)] per notch. Walls of notches that
+    agree within SHARED_AXIS_DEG (as lines: a top and a bottom notch point opposite ways)
+    are the spars' common axis, the rib's vertical: their mean direction, averaged over
+    the group, so one notch's wobble doesn't turn it. Only the largest group, and only
+    with 2 or more notches; others keep their own walls, a turn under SKEW_KEEP_DEG
+    taken as wobble."""
+    ang = [None if w is None else math.degrees(math.atan2(w[1], w[0])) % 180.0 for w in walls]
+
+    def apart(a, b):
+        d = abs(a - b) % 180.0
+        return min(d, 180.0 - d)
+
+    best = []
+    for a in ang:
+        if a is None:
+            continue
+        group = [k for k, b in enumerate(ang) if b is not None and apart(a, b) <= SHARED_AXIS_DEG]
+        if len(group) > len(best):
+            best = group
+    out = [(None, SKEW_KEEP_DEG)] * len(walls)
+    if len(best) < 2:
+        return out
+    # Mean of axes (directionless): average the doubled angles.
+    dbl = sum(complex(math.cos(math.radians(2 * ang[k])), math.sin(math.radians(2 * ang[k])))
+              for k in best)
+    mean = math.radians(math.degrees(math.atan2(dbl.imag, dbl.real)) / 2)
+    axis = np.array([math.cos(mean), math.sin(mean)])
+    for k in best:
+        w = axis if float(axis @ walls[k]) > 0 else -axis
+        out[k] = (w, SHARED_KEEP_DEG)
+    return out
 
 
 def _features(found, start, new, plan):
     """Notch features for (mouth start, mouth end, depth, width, walls' inward direction or
     None for square) on the un-notched outline `start`, `new`. A direction turned at least
     SKEW_KEEP_DEG from the edge's inward normal there becomes the notch's angle_deg."""
-    notches, flags, ties = [], [], {}
-    for m0, m1, depth, width, walls, *more in found:
+    notches, flags, ties, turned = [], [], {}, []
+    axes = _shared_axis([None if (more and more[0] == "v") else walls
+                         for _, _, _, _, walls, *more in found])
+    for (m0, m1, depth, width, walls, *more), (shared, keep_deg) in zip(found, axes, strict=True):
         shape = more[0] if more else "rect"
+        if len(more) > 1 and walls is not None:
+            keep_deg = min(keep_deg, more[1])  # the caller vouches for these walls
         if shape == "v":
             walls = None  # a V's walls aren't parallel; its axis is the edge's normal
+        elif shared is not None:
+            walls = shared
         centre = (m0 + m1) / 2
         edge, pos = _locate(centre, start, new)
         if edge is None:
@@ -308,7 +369,7 @@ def _features(found, start, new, plan):
             a = start if edge == 0 else new[edge - 1]["to"]
             _, _, inward = edge_frame(tuple(a), new[edge], pos)
             skew = math.degrees(math.atan2(_cross(inward, walls), float(np.dot(inward, walls))))
-        if skew is not None and abs(skew) >= SKEW_KEEP_DEG:
+        if skew is not None and abs(skew) >= keep_deg:
             notch["angle_deg"] = skew
         if match is None:
             notch["measured_width_mm"] = width
@@ -322,12 +383,17 @@ def _features(found, start, new, plan):
             for other in match[2]:
                 ties.setdefault((match[0], other), 0)
                 ties[(match[0], other)] += 1
-        if "angle_deg" in notch:
+        if "angle_deg" in notch and keep_deg < SKEW_KEEP_DEG:
+            turned.append(abs(skew))
+        elif "angle_deg" in notch:
             flags.append(
                 f"notch at {centre.round(2).tolist()}: walls turned {skew:.0f} deg from square "
                 "to the edge, as drawn (angle_deg)"
             )
         notches.append(notch)
+    if turned:
+        flags.append(f"{len(turned)} notch(es) turned up to {max(turned):.1f} deg from square "
+                     "to their edge: walls follow the drawn walls (a common axis, or a long slot's own)")
     for (mid, other), count in sorted(ties.items()):
         flags.append(
             f"{count} notch(es) fit both {mid} and {other} (same size); took {mid} (a strip "

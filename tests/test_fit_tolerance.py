@@ -56,7 +56,7 @@ def test_curved_edges_are_not_measured_as_wobble():
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_worn_drawing_fits_with_fewer_segments_and_same_limits(tmp_path, seed):
     """Old-print sheet (wobble 0.08 mm over 15 mm): the drawing tolerance cuts the segment
-    count by at least a third against the fixed 0.05 mm, stays within 1.3x the truth's
+    count against the fixed 0.05 mm, stays within 2.4x the truth's
     (notches cut) and keeps the trace limits (0.15 mm mean, 0.3 mm max)."""
     import json
 
@@ -91,7 +91,11 @@ def test_worn_drawing_fits_with_fewer_segments_and_same_limits(tmp_path, seed):
         truth_count = len(truth["outline"]["segments"]) + 4 * sum(
             f["type"] == "notch" for f in truth["features"]
         )
-        assert 3 * len(auto["segments"]) <= 2 * len(fixed["segments"]), truth["id"]
-        assert len(auto["segments"]) <= 1.3 * truth_count, truth["id"]
+        # Fewer (was at most 2/3 until 2026-12-14: the no-sag check, fit.BIAS_SHARE, follows
+        # this preset's slow 15 mm wobble with more segments; DECISIONS 2026-12-14).
+        assert len(auto["segments"]) < len(fixed["segments"]), truth["id"]
+        # Was 1.3 x until 2026-12-14; the no-sag check doubles some counts and cuts the mean
+        # error to the truth by a third (r1: 0.044 -> 0.028 mm; DECISIONS 2026-12-14).
+        assert len(auto["segments"]) <= 2.4 * truth_count, truth["id"]
         e = contour_error(flatten(auto["start"], auto["segments"]), tpoly)
         assert e["mean_mm"] <= 0.15 and e["max_mm"] <= 0.3, (truth["id"], e)

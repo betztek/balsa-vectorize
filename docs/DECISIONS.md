@@ -845,3 +845,42 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   Mulligan's five sheets add a few MB. Tiled pyramids would be sharper everywhere but need
   many files or a server.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: Rib tracing errors from the owner's overlay review
+
+The owner reviewed the overlay pages and flagged four errors (RF4 W1, Jimmie Allen root and
+tip ribs, private repo). Each had its own cause; each fix has a synthetic test.
+
+- **Vector junctions.** Question: why did RF4 W1's sheeting band merge into the rib?
+  Its sheeting line ends on the notch line to a millionth of a mm. The gap-closing
+  connector took its direction from end to foot, which at that distance is rounding
+  noise; it pointed back up the line, and after snapping to the 0.01 mm grid nothing met.
+  Decision: the connector runs to the foot, and a tick through the foot crosses the line
+  square to it, 0.02 mm each way. Also: a part face holding 5 or more stipple dots is
+  flagged (a shaded band merged in); 5 assumed.
+- **Notch walls.** Question: square to the edge, or as drawn? A rib's spar notches are
+  drawn square to the chord; on a top edge sloping 2-3 deg, "square to the edge" tilted
+  them (the Jimmie Allen parts DXF has them square to the chord). Decision: the detector
+  measures each notch's walls; notches whose walls agree within 3 deg share one axis (their
+  mean), kept from 0.1 deg of turn; a notch with walls 4 mm or longer (a slot) keeps its
+  own. A lone short notch stays square to its edge (one notch's 2 mm walls wobble 5 deg
+  on old-print scans). 3 deg, 4 mm and 0.1 deg assumed.
+- **Prongs.** Question: is attached ink thicker than the line part material? Where a part
+  is thinner than its drawn line (prongs beside a tip slot), its two lines merge, and the
+  leader-trimming step cut the prongs off. Decision: an attached piece whose ridge is at
+  least 1.3 lines thick at its 90th percentile is kept, and flagged (a bold letter or an
+  arrowhead touching the outline would be kept too). Leaders and letters are one line
+  thick. 1.3 assumed; prongs under half a line thick are still cut (synthetic, 600 dpi).
+- **No sag.** Question: what may a fitted segment do inside the tolerance? `--tol auto` is
+  3 x the wobble's RMS (0.12 mm on the Jimmie Allen ribs), and one segment sat 0.13 mm off
+  a gently curved edge for about 10 mm. Decision: besides the max-deviation rule, the
+  running median of the signed residuals over 3 mm must stay within 0.6 x the tolerance
+  (at least 0.05 mm). Slow wobble peaks at about 1.4 x RMS (0.47 x tolerance) and passes.
+  Evidence (old-print sample sheet, seeds 1-3, auto tolerance): mean error to the truth
+  r1 0.041-0.045 -> 0.028 mm, f1 0.023-0.031 -> 0.025-0.027 mm; r1 segments 17-18 -> 26-31. The
+  segment-count test now asks for fewer segments than the fixed tolerance and at most
+  2.4 x the truth's count (was 2/3 and 1.3 x). 0.6 and 3 mm assumed.
+- Results on the real parts (balsa-plans D49): RF4 W1 0.17 -> 0.04 mm mean, 1.29 -> 0.19
+  mm max vs the laser file; Jimmie Allen tip rib 0.12 -> 0.045 mm mean, 2.89 -> 0.50 mm
+  max (the 0.50 is a stray zig-zag in the designer's DXF); root rib 0.047 -> 0.030 mm.
+- Status: Claude, owner review pending.

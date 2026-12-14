@@ -176,6 +176,13 @@ plan's views, checked against each other and the views, rendered for the phone.
 
 ## Done (recent)
 
+- 2026-12-14 Rib tracing errors from the owner's overlay review (DECISIONS 2026-12-14):
+  vector T-junctions survive grid snapping, a part holding shading dots is flagged;
+  spar notch walls follow the drawn walls (shared axis, or a long slot's own); prongs
+  thinner than the line are kept; fitted segments may not sag off the line.
+  Left: a narrow slot whose mouth is under 1.2 mm of paper is bridged shut by the gap
+  bridger (seen on a synthetic slot only); prongs under half a line thick are still cut.
+
 - 2026-12-14 3D assembly design (`docs/ASSEMBLY.md`), assembly.yaml schema proposed.
 - 2026-12-14 `bv synth-wing`, `bv assemble` (A1, A2). New dependency: manifold3d (Apache-2.0).
 
