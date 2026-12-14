@@ -104,3 +104,24 @@ def test_a_rounded_nose_at_a_blunt_angle_stays_round():
     nose = wedge(100.0, 1.0)
     err, _ = max_error(nose, stroke_mm=0.37, tol=0.1)
     assert err <= 0.12, err
+
+
+def test_a_40_degree_round_nose_stays_round_at_a_loose_tolerance():
+    """The 40 deg, 0.5 mm radius nose with a scan's stroke and a loose fit tolerance (the
+    review found it turned into a corner 0.95 mm off with the lost-paper allowance)."""
+    nose = wedge(40.0, 0.5)
+    err, _ = max_error(nose, stroke_mm=0.37, tol=0.2)
+    assert err <= 0.25, err
+
+
+def test_a_near_parallel_hairpin_corner_stays_near_its_trace():
+    """A 2 deg point: the allowed set-back grows as 1/sin(t/2); the corner is placed no
+    further than MAX_SETBACK_MM from the traced tip."""
+    from balsa_vectorize.fit import MAX_SETBACK_MM
+
+    w = 0.3
+    traced = wedge(2.0, w / 2, length=60.0)
+    _, f = max_error(traced, stroke_mm=w)
+    tip_trace = traced[:, 0].min()
+    tip = min(([s["to"] for s in f["segments"]] + [f["start"]]), key=lambda q: q[0])
+    assert tip_trace - tip[0] <= MAX_SETBACK_MM + 0.01

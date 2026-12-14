@@ -43,7 +43,8 @@ AUTO_K = 3.0  # tolerance = AUTO_K x the wobble's RMS
 AUTO_MAX_MM = 0.2
 ROUND_K = 2.0  # a corner's trace may miss its sharp rounding by this many fit tolerances
 LOST_PAPER_MM = 0.3  # on a scan, paper narrower than this inside a sharp point is lost (assumed)
-LOST_BELOW_DEG = 60.0  # ... at points sharper than this (interior angle)
+LOST_BELOW_DEG = 30.0  # ... at points sharper than this (interior angle)
+MAX_SETBACK_MM = 5.0  # a corner sits at most this far from its traced tip
 
 
 def _resample(poly, step):
@@ -165,11 +166,12 @@ def _place_corners(p, step, idx, trust, stroke=None, slack=TOL_MM):
             gap = float(np.min(np.hypot(*(near - x).T)))
             # The lost sliver matters at sharp points; at blunter corners it would only blur
             # the line between a corner and a rib's round nose.
-            lost = LOST_PAPER_MM if math.pi - turn < math.radians(LOST_BELOW_DEG) else 0.0
-            allowed = _sharp_gap(stroke, turn, lost) + ROUND_K * slack
+            sharp = math.pi - turn < math.radians(LOST_BELOW_DEG)
+            lost = min(LOST_PAPER_MM, stroke) if sharp else 0.0
+            allowed = min(_sharp_gap(stroke, turn, lost) + ROUND_K * slack, MAX_SETBACK_MM)
             if gap > allowed:
                 continue  # round: a curve, not a corner
-            reach = max(reach, allowed + 0.5)  # a sharp point is set back further
+            reach = max(reach, min(allowed + 0.5, MAX_SETBACK_MM))  # sharp points sit further
         placed.append((i, x if x is not None and np.hypot(*(x - p[i])) < reach else p[i]))
     merged = []
     for i, x in placed:
