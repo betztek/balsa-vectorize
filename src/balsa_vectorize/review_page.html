@@ -331,7 +331,11 @@ function fitSheet() {
     [m[0][0] * x + m[0][1] * y + m[0][2], m[1][0] * x + m[1][1] * y + m[1][2]]);
   const x0 = Math.min(...c.map((q) => q[0])), x1 = Math.max(...c.map((q) => q[0]));
   const y0 = Math.min(...c.map((q) => q[1])), y1 = Math.max(...c.map((q) => q[1]));
-  const k = Math.min(p.width / (x1 - x0), p.height / (y1 - y0));
+  // Fit to what the screen shows, in viewBox units: wider or taller than the crop itself.
+  const r = $("view").getBoundingClientRect();
+  const f = Math.min(r.width / p.width, r.height / p.height) || 1;
+  const vw = r.width / f || p.width, vh = r.height / f || p.height;
+  const k = Math.min(vw / (x1 - x0), vh / (y1 - y0));
   view = { s: k, x: (p.width - k * (x0 + x1)) / 2, y: (p.height - k * (y0 + y1)) / 2 };
   applyView();
 }
