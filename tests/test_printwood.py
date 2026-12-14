@@ -73,3 +73,119 @@ def _hole(part, loop):
     h = fit_hole(to_mm(part, loop))
     assert h["type"] == "hole", h
     return h
+
+
+SHORT_MM = 3.0  # real printwood scans: lines stop 1 to 5 mm short of the image edge
+
+
+@pytest.mark.parametrize("preset", ["clean", "scan"])
+def test_line_ends_short_of_the_edge_are_extended_to_it(tmp_path, preset):
+    """F1's sides stop SHORT_MM above the sheet's bottom edge (blanked), so its paper joins
+    the scrap. With extend_mm, line ends whose straight continuation reaches the image
+    edge within that distance are drawn on to it, and F1 closes along the border."""
+    degrade = None
+    if preset == "scan":
+        degrade = Degrade(paper=232.0, ink=35.0, gradient=12.0, noise=6.0, blur_px=0.8)
+    out = write_printwood_sheet(tmp_path, degrade=degrade)
+    plan = yaml.safe_load(out["plan"].read_text())
+    grey = np.asarray(Image.open(out["sheet"])).astype(float)
+    paper = float(np.median(grey))
+    rows = round(SHORT_MM * 300 / 25.4)
+    grey[-rows:, :] = paper
+    f1 = json.loads(next(p for p in out["parts"] if p.stem == "f1").read_text())
+    truth = outline_polyline(f1, plan)
+
+    def best(cells):
+        return min(contour_error(to_mm(f1, c["outline_px"]), truth)["max_mm"] for c in cells)
+
+    assert best(trace_cells(grey, dpi=300, border=True)) > 1.0  # joined to the scrap
+    cells = trace_cells(grey, dpi=300, border=True, extend_mm=5.0)
+    # Clean: 0.2 mm, not 0.15: the loop around the cell steps by about 2 px where the
+    # drawn line ends and the drawn-on stretch begins (0.19 mm max, 0.013 mean).
+    assert best(cells) <= (0.2 if preset == "clean" else 0.3)
+    f1_cell = min(cells, key=lambda c: contour_error(to_mm(f1, c["outline_px"]), truth)["max_mm"])
+    assert any("extended" in f for f in f1_cell["flags"])
+
+
+def _open_corner_sheet(gap_mm, dpi=300, dropout=False):
+    """A 40 x 20 mm box at (10, 10) mm on a 60 x 40 mm sheet, each side stopping gap_mm
+    short of both corners, and a divider at x = 30 mm from the bottom side stopping gap_mm
+    short of the top side (kit printwood drafting: lines stop short of their corners)."""
+    from PIL import ImageDraw
+
+    k = dpi / 25.4
+    ss = 4
+    img = Image.new("L", (round(60 * k) * ss, round(40 * k) * ss), 255)
+    d = ImageDraw.Draw(img)
+    w = round(0.3 * k * ss)
+
+    def seg(a, b):
+        d.line([(a[0] * k * ss, a[1] * k * ss), (b[0] * k * ss, b[1] * k * ss)], fill=0, width=w)
+
+    g = gap_mm
+    seg((10 + g, 10), (50 - g, 10))
+    seg((10 + g, 30), (50 - g, 30))
+    seg((10, 10 + g), (10, 30 - g))
+    seg((50, 10 + g), (50, 30 - g))
+    seg((30, 30), (30, 10 + g))  # divider: touches the bottom side, stops short of the top
+    out = np.asarray(img.resize((img.width // ss, img.height // ss), Image.BOX)).astype(float)
+    if dropout:  # a scan dropout: one pixel column of the bottom side lost, with a pinhole
+        c, r = round(20 * k), round(30 * k)  # in the line either side of it
+        out[round(28 * k) : round(32 * k), c] = 255.0
+        out[r, c - 2] = out[r, c + 2] = 255.0
+    return out
+
+
+def _rect_err(cell, x0, x1, dpi=300):
+    from shapely.geometry import Polygon, box
+
+    k = dpi / 25.4
+    p = Polygon(np.asarray(cell["outline_px"]) / k)
+    # Area between the two outlines over the box's perimeter: the mean offset, mm.
+    return p.symmetric_difference(box(x0, 10, x1, 30)).area / (2 * (x1 - x0) + 40.0)
+
+
+def test_line_ends_short_of_corners_and_lines_are_joined():
+    grey = _open_corner_sheet(2.5)
+    before = trace_cells(grey, dpi=300)
+    assert not any(_rect_err(c, 10, 30) < 0.5 for c in before)
+    cells = trace_cells(grey, dpi=300, extend_mm=4.0)
+    for x0, x1 in ((10, 30), (30, 50)):
+        best = min(cells, key=lambda c: _rect_err(c, x0, x1))
+        assert _rect_err(best, x0, x1) <= 0.1, (x0, x1)  # clean: 0.15 mm max elsewhere
+        assert any("extended" in f for f in best["flags"])
+
+
+def test_an_end_already_at_its_corner_is_not_drawn_on_past_it():
+    """A line that reaches its corner (a hair past the other's centre line), met by one
+    that stops short (Mr Mulligan's arcs meet their base lines this way): only the short
+    line is drawn on. The line already at the corner points at the image edge 2.7 mm
+    away, nearer than the 3.5 mm gap; drawing it on would add a spur."""
+    from PIL import ImageDraw
+
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    ss = 4
+    img = Image.new("L", (round(30 * k) * ss, round(20 * k) * ss), 255)
+    d = ImageDraw.Draw(img)
+    w = round(0.3 * k * ss)
+    d.line([(10 * k * ss, 5 * k * ss), (10 * k * ss, 17.3 * k * ss)], fill=0, width=w)
+    d.line([(13.5 * k * ss, 17 * k * ss), (25 * k * ss, 17 * k * ss)], fill=0, width=w)
+    grey = np.asarray(img.resize((img.width // ss, img.height // ss), Image.BOX)).astype(float)
+    ink = grey < 128
+    _, added, n = extend_ends(ink, 4 * k, round(1.5 * k), edge=True)
+    rows, cols = np.nonzero(added)
+    assert n == 1
+    assert rows.max() <= 17.5 * k  # nothing below the corner
+    assert cols.min() >= 9.5 * k and cols.max() <= 14 * k  # the gap only (+ half a stroke)
+
+
+def test_a_hairline_break_in_a_line_is_closed_when_extending():
+    """Mr Mulligan sheet 303A: a one pixel dropout across a base line let the paper of a
+    part run into the scrap. Pinholes beside it fork the skeleton, so neither the gap
+    bridging nor the line ends find an end there."""
+    grey = _open_corner_sheet(2.5, dropout=True)
+    cells = trace_cells(grey, dpi=300, extend_mm=4.0)
+    best = min(cells, key=lambda c: _rect_err(c, 10, 30))
+    assert _rect_err(best, 10, 30) <= 0.1

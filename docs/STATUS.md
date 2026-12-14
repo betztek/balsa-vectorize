@@ -24,9 +24,9 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    notch `angle_deg`). Left: a notch whose mouth spans a real corner (a line meeting an
    arc at an angle) is dropped with a flag; drawn widths on the Mosquito scan run 0.15 to
    0.25 mm over the strip, so they keep `mates: null` for a person to pick.
-5. Printwood scans whose lines stop short of the image edge: extend line ends to a
-   stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
-   printwood comes with DXF.
+5. V notches: a leading edge "set on edge" (a square strip turned 45 deg, KK Cadet ribs)
+   sits in a V notch. The part model's notch is a rectangle; a V needs its own shape
+   (depth from the strip's diagonal). Not started.
 
 ## Next
 
@@ -70,6 +70,9 @@ fits (owner, 2026-12-11). Order:
       (CAD-flattened bitmap, 2026-12-12): mean ≤ 0.06 mm, max ≤ 0.26 mm vs its CAD.
       Lines and letters touching an outline are trimmed off (2026-12-12).
       Paper-cell mode for printwood and shared lines: `bv trace --cells --border`.
+      Line ends that stop short (open corners, a line short of the image edge, hairline
+      scan breaks) drawn on with `--extend-mm` (2026-12-14): Mr Mulligan sheet 303A, all
+      8 parts close at 8 mm.
       Dashed notch signs stay loose. Real scan (Caudron formers): asymmetry 0.08 mm mean.
 - [x] Notch detector (2026-12-12): fitted outline → un-notched outline + `notch` features,
       matched to materials (`across` too); unmatched widths flagged. `bv trace --plan`.

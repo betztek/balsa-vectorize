@@ -662,3 +662,27 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   its angle, together with the notches already kept on its edge), so a part file never
   holds a notch that export would refuse. The full test suite kept all its notches.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: Printwood line ends that stop short (`--extend-mm`)
+
+- Question: Mr Mulligan's kit printwood (sheet 303A, 600 dpi) leaves every corner open
+  by about 2.5 mm and stops lines short of the sheet's edge, so no part's paper is closed
+  and `--cells` returns only scrap. STATUS had this as "extend to a stated border box".
+- Options: (A) a border box the caller states; (B) draw each line end on, straight, to
+  where it meets another end's continuation (a corner), the end facing it (a broken
+  line), other ink, or the image edge, within a reach the caller states.
+- Decision: B, `--extend-mm` with `--cells`. No box to state, and it also closes open
+  corners, which A doesn't. Each cell beside a drawn-on stretch is flagged; the stretch
+  is straight, not drawn, so a curved line that stops short is closed by a chord.
+- Rules (assumed, from the one real sheet): an end needs 1.5 mm of line without a
+  junction (the end direction is a line fit over up to 4.5 mm of it); the ink is median
+  filtered before finding ends (a ragged scan skeleton has a spur every few px); two
+  rays make a corner only if they cross at 30 deg or more; rays that meet ink go before
+  rays to the image edge, and an end that another end's stretch already runs past is
+  left alone (it is at its corner; drawing it on left a spur to the edge); 1 to 2 px
+  breaks are closed first (3 x 3 closing: pinholes beside a break fork the skeleton, so
+  no end is found there).
+- Result: on 303A all 8 parts close at `--extend-mm 8` (one corner needed 6.3 mm: its
+  arc fades out before the base line). The "303A" label leaves a 7.7 x 5.3 mm cell
+  inside its "0": which cells are parts stays the caller's call.
+- Status: Claude, owner review pending.
