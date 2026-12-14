@@ -75,9 +75,22 @@ BLUR_PX = 0.7
 NOISE = 25.0  # grey levels
 
 
-def make_sheet(tmp_path, seed=0):
+def longeron_former():
+    """The half former with one deep notch whose walls run level (along the fuselage, as
+    Guillow's longeron notches do), 20 deg along the arc: turned -20 deg from square."""
+    part = half_former()
+    part["features"] = [
+        {"type": "notch", "mates": STRINGER, "edge": 1, "position_mm": R * math.radians(20),
+         "depth_mm": 4.0, "angle_deg": -20.0},
+        {"type": "notch", "mates": STRINGER, "edge": 1, "position_mm": R * math.radians(60),
+         "depth_mm": 2.38125},
+    ]
+    return part
+
+
+def make_sheet(tmp_path, seed=0, truth=None):
     rng = np.random.default_rng(seed)
-    truth = half_former()
+    truth = truth or half_former()
     w, h = int(40 * K), int(45 * K)
     big = Image.new("L", (w * SS, h * SS), 255)
     d = ImageDraw.Draw(big)
@@ -105,6 +118,11 @@ def trace(sheet, *extra):
     assert result.returncode == 0, result.stderr
     (o,) = json.loads(result.stdout)["outlines"]
     return o
+
+
+@pytest.fixture(params=[0, 1, 2])
+def longeron_sheet(tmp_path, request):
+    return make_sheet(tmp_path, request.param, longeron_former())
 
 
 def compare(sheet, o):
@@ -138,3 +156,38 @@ def test_concave_corners_that_are_no_notch_stay_as_drawn():
     pts, found = shape_notches(ell, PLAN)
     assert found == []
     assert Polygon(pts).symmetric_difference(Polygon(ell)).area <= 0.01
+
+
+def test_notch_shape_keeps_walls_turned_from_square(longeron_sheet):
+    o = trace(longeron_sheet, "--notch-shape")
+    assert len(o["notches"]) == 2
+    turned = max(o["notches"], key=lambda n: abs(n.get("angle_deg", 0.0)))
+    assert turned["angle_deg"] == pytest.approx(-20.0, abs=3.0)
+    cmp = compare(longeron_sheet, o)
+    assert len(cmp["notches"]["pairs"]) == 2
+    for p in cmp["notches"]["pairs"]:
+        assert p["centre_mm"] <= 0.25
+        assert abs(p["depth_error_mm"]) <= 0.25
+        assert abs(p["angle_error_deg"]) <= 3.0
+
+
+def test_a_mouth_across_a_joint_of_two_arcs_is_kept():
+    """The fitter may join two arcs of different radius inside a notch mouth; no one circle
+    holds both whole arcs, but one holds the outline across the mouth."""
+    from balsa_vectorize.notch import notches_from_shape
+
+    j = (20 * math.cos(math.pi / 3), 20 * math.sin(math.pi / 3))  # joint, r 20 -> r 30
+    c2 = (j[0] - 30 * math.cos(math.pi / 3), j[1] - 30 * math.sin(math.pi / 3))
+    end = (c2[0] + 30 * math.cos(math.radians(100)), c2[1] + 30 * math.sin(math.radians(100)))
+    outline = {"start": [20.0, 0.0], "segments": [
+        {"type": "arc", "to": list(j), "radius": 20.0, "ccw": True, "large": False},
+        {"type": "arc", "to": list(end), "radius": 30.0, "ccw": True, "large": False},
+        {"type": "line", "to": [end[0], 0.0]},
+        {"type": "line", "to": [20.0, 0.0]},
+    ]}
+    a0, a1 = math.pi / 3 - 1.19 / 20, math.pi / 3 + 1.19 / 30
+    m0 = np.array([20 * math.cos(a0), 20 * math.sin(a0)])
+    m1 = np.array([c2[0] + 30 * math.cos(a1), c2[1] + 30 * math.sin(a1)])
+    got = notches_from_shape(outline, [(m0, m1, 2.4, 2.38125, None)], PLAN)
+    assert len(got["notches"]) == 1, got["flags"]
+    assert got["notches"][0]["mates"] == STRINGER

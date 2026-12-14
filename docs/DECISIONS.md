@@ -639,3 +639,23 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Also: raster `--fit` now keeps a hole that is not a circle as a shaped hole, as
   `trace-vector` and `import-dxf` already do, instead of dropping it with a flag.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: Notches on scanned kit plans (`--notch-boxes`, `--notch-shape`, `angle_deg`)
+
+- Question: Guillow's half formers (Mosquito, 200 dpi, 0.5 mm line) have 3/32" notches
+  whose walls are only a few line widths long. The fitter rounds or splits them, and the
+  three-segment detector found 2 to 6 of each former's 7 to 9. Some notches are drawn as
+  a box behind a continuous outline, some inside a closed dashed spar box, and the
+  longeron notches run along the fuselage, not square to the former's edge.
+- Options: (A) tune the fitter's corner constants; (B) find notches on the traced
+  polyline before fitting: close it with a disc wider than any strip's notch, continue
+  the edge across each mouth, keep rectangular filled regions as notches; (C) B plus a
+  notch angle in the part model for walls turned from square.
+- Decision: C. `--notch-shape` (opt-in), `--notch-boxes` (opt-in; a box is cut square to
+  the side where it leaves the part), and `angle_deg` on a notch (part-model.md). A turn
+  under 4 deg is taken as drawing wobble (synthetic square notches measure within 0.5 deg).
+  Shape constants are assumed: closing radius = half the widest strip + 0.5 mm, depth at
+  least 0.5 mm, the part past the mouth fills 75% of its rectangle, walls within 30 deg.
+- Result: on the Mosquito scan B4, B6, B7 get 8 notches each, B5 7, B2 6, B1 and B3 5.
+  A mouth across a real corner is still dropped with a flag.
+- Status: Claude, owner review pending.

@@ -82,3 +82,17 @@ def test_notch_boxes_are_cut_as_notches(sheet):
     assert len(cmp["notches"]["pairs"]) == 2
     for p in cmp["notches"]["pairs"]:
         assert abs(p["depth_error_mm"]) <= 0.1
+
+
+def test_a_box_near_a_corner_opens_through_the_edge_it_stands_on():
+    """The box's side that meets the outline is its mouth, even when another edge is
+    nearer its centre: the cut keeps the box's walls."""
+    from shapely.geometry import Polygon, box
+
+    from balsa_vectorize.notch import cut_boxes
+
+    part = [(0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0)]
+    notch_box = [(1.0, 5.0), (3.0, 5.0), (3.0, 9.85), (1.0, 9.85)]  # 0.15 short of y = 10
+    got = Polygon(cut_boxes(part, [notch_box], 0.3))
+    want = Polygon(part).difference(box(1.0, 5.0, 3.0, 10.0))
+    assert got.symmetric_difference(want).area <= 0.01
