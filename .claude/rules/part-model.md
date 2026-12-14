@@ -20,7 +20,7 @@ swaps) depend on this.
 <plan-id>/
   plan.yaml            # source sheets, calibration, materials, stock list
   parts/<part-id>.json # one file per distinct part
-  assembly.yaml        # where parts sit relative to each other (later phase)
+  assembly.yaml        # where parts and strips sit in 3D (proposed, not implemented)
   truth.yaml           # synthetic plans only: degradation parameters, seed, break points
   out/                 # generated SVG/DXF, nested sheets
 ```
@@ -194,6 +194,58 @@ A vector PDF page works in page mm: origin at the page's top-left corner, x righ
 the same orientation as sheet pixels. `provenance.transform` then maps page mm to part mm,
 and `crop_px` is a crop box in page mm. A PDF image's placement on its page is reported by
 `bv pdf-extract` as `px_to_page_mm`, in the same 2×3 form.
+
+## assembly.yaml
+
+Proposed 2026-12-14, not implemented. Design and checks: `docs/ASSEMBLY.md`.
+
+Model frame: x aft, y right, z up, mm (fuselage station, butt line, water line). Every
+number comes from tool output or a dimension the plan states; `source` says which.
+
+```yaml
+version: 0
+origin: "front of the nose block, on the centreline and the thrust line"
+views:
+  - id: wing-top
+    sheet: s1
+    kind: top                  # top | side | front | section
+    box_px: [u0, v0, u1, v1]
+    axes: [x, y]               # model axes along the view's u and v (sign included: -y)
+    transform: [[a, b, c], [d, e, f]]   # sheet px -> those two model axes, mm
+    anchors: [{label, axis, model_mm, p_px}]
+    residuals_mm: {...}        # from bv fit-view
+groups:
+  - id: wing-r
+    parent: wing               # none: the airframe
+    at: [x, y, z]              # group origin in the parent, mm
+    rotate: [{axis: x, deg: 4.8, label: dihedral, source: {...}}]
+  - id: wing-l
+    mirror_of: wing-r          # reflected across y = 0
+instances:
+  - id: w3-r
+    part: w3
+    group: wing-r
+    at: [x, y, z]              # where the part-local origin lands, group mm
+    axes: {x: +x, y: +z}       # part x and y in the group; the normal is x × y
+    rotate: []                 # optional turns after axes (incidence, cant)
+    source: {view: wing-top, tool, version, measured: {...}}
+    flags: []
+members:
+  - id: spar-r
+    material: spar-1/8x1/4
+    group: wing-r
+    path: [[x, y, z], ...]     # centreline polyline, group mm
+    width_dir: [0, 0, 1]       # where the strip's width points at the path start
+    roll_deg: 0                # 45: a strip set on edge (V notch)
+    source: {from: view+notches | two-views | notches, ...}
+    flags: []
+```
+
+- A part is extruded through its material's thickness, centred on its mid-plane.
+- A mirrored group's instances are the same parts turned over; no second outline.
+- Instances of a part equal its `qty` (a mirrored pair counts two), or the part is listed
+  under `unplaced: [{part, reason}]`.
+- A member's material gives its cross-section; `width_dir` is held square to the path.
 
 ## Generated, not traced
 
