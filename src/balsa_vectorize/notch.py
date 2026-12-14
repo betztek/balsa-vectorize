@@ -14,9 +14,12 @@ material's thickness (or width: `across`) plus fit; a notch matching no material
 import math
 
 import numpy as np
+from shapely.geometry import LineString, MultiPoint, Point, Polygon
+from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
 
-from balsa_vectorize.geometry import arc_center, arc_sweep, segment_points
-from balsa_vectorize.part import fit_for
+from balsa_vectorize.geometry import arc_center, arc_sweep, cut_notches, segment_points
+from balsa_vectorize.part import fit_for, notch_width
 
 ANGLE_TOL_DEG = 12.0  # walls and floor against the edge's normal and direction
 STRAIGHT_MM = 0.1  # a segment straying less than this from its chord counts as straight
@@ -262,13 +265,20 @@ def detect_notches(outline, plan, signs=False):
     start = outline["start"]
     if 0 in drop and 0 not in mouths:
         # The outline started inside a notch: start from that notch's mouth instead.
-        _, m0, m1, *_ = next(f for f in found if 0 in {(f[0] + k) % len(segs) for k in range(3)})
+        _, m0, _m1, *_ = next(f for f in found if 0 in {(f[0] + k) % len(segs) for k in range(3)})
         start = m0.tolist()
     start, new = _merge_collinear(start, new)
     new = _merge_arcs(start, new, [(m0, m1) for _, m0, m1, _, _ in found])
 
+    return _features([(m0, m1, depth, width, None) for _, m0, m1, depth, width in found],
+                     start, new, plan)
+
+
+def _features(found, start, new, plan):
+    """Notch features for (mouth start, mouth end, depth, width, wall turn deg or None) on
+    the un-notched outline `start`, `new`."""
     notches, flags, ties = [], [], {}
-    for _, m0, m1, depth, width in found:
+    for m0, m1, depth, width, skew in found:
         centre = (m0 + m1) / 2
         edge, pos = _locate(centre, start, new)
         if edge is None:
@@ -294,6 +304,11 @@ def detect_notches(outline, plan, signs=False):
             for other in match[2]:
                 ties.setdefault((match[0], other), 0)
                 ties[(match[0], other)] += 1
+        if skew is not None and abs(skew) > ANGLE_TOL_DEG:
+            flags.append(
+                f"notch at {centre.round(2).tolist()}: walls drawn {abs(skew):.0f} deg off "
+                "square to the edge; the part model cuts notches square to the edge"
+            )
         notches.append(notch)
     for (mid, other), count in sorted(ties.items()):
         flags.append(
@@ -301,7 +316,16 @@ def detect_notches(outline, plan, signs=False):
             "wins a tie). Check which the plan means"
         )
     start, new, notches = _off_seam(start, new, notches)
-    return {"outline": {"start": start, "segments": new}, "notches": notches, "flags": flags}
+    kept = []
+    for f in notches:
+        try:
+            cut_notches(start, new, [(f["edge"], f["position_mm"], f["depth_mm"],
+                                      notch_width(f, plan))])
+            kept.append(f)
+        except ValueError as e:
+            flags.append(f"notch {f['position_mm']:.2f} mm along edge {f['edge']} can't be "
+                         f"cut ({e}): not kept")
+    return {"outline": {"start": start, "segments": new}, "notches": kept, "flags": flags}
 
 
 def _off_seam(start, segs, notches):
@@ -330,8 +354,6 @@ def cut_boxes(outline_mm, boxes_mm, stroke_mm):
     through the outline stroke (along the direction from its centre to the nearest outline
     point) so the cut opens the mouth; its sides and floor stay where they are drawn.
     Returns the new polyline, same winding as the input."""
-    from shapely.geometry import LineString, MultiPoint, Polygon
-    from shapely.geometry.polygon import orient
     from shapely.ops import nearest_points
 
     ring = np.asarray(outline_mm, dtype=float)
@@ -356,3 +378,231 @@ def cut_boxes(outline_mm, boxes_mm, stroke_mm):
             part = max(part.geoms, key=lambda g: g.area)
     out = orient(part, sign=sign)
     return np.asarray(out.exterior.coords)[:-1]
+
+
+SHAPE_MARGIN_MM = 0.5  # closing radius: half the widest strip plus this (assumed)
+SHAPE_MIN_DEPTH_MM = 0.5  # shallower bites are line wobble, not notches (assumed)
+SHAPE_RECT = 0.75  # a notch fills at least this share of its bounding rectangle (assumed)
+
+
+def _closing_radius(plan):
+    """Half the widest notch a strip in the plan could need, plus a margin: closing the
+    outline with a disc this size fills every notch, and no concave curve wider than it."""
+    mats = [m for m in plan["materials"] if m.get("kind") == "strip"] or plan["materials"]
+    widest = max(
+        max(m.get("measured_thickness_mm") or m["nominal_thickness_mm"],
+            m.get("measured_width_mm") or m.get("width_mm") or 0.0)
+        + fit_for(m["id"], plan)["fit_mm"]
+        for m in mats
+    )
+    return widest / 2 + SHAPE_MARGIN_MM
+
+
+def _mouth(ring, outer):
+    """First and last point of the longest run of ring points on the closed outline."""
+    on = np.array([outer.distance(Point(q)) < 1e-3 for q in ring])
+    if on.all() or not on.any():
+        return None
+    k = int(np.argmin(on))  # start the walk off the outline
+    order = [(k + m) % len(ring) for m in range(len(ring))]
+    runs, cur = [], []
+    for i in order:
+        if on[i]:
+            cur.append(i)
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    run = max(runs, key=lambda r: np.hypot(*(ring[r[-1]] - ring[r[0]])))
+    return ring[run[0]], ring[run[-1]]
+
+
+SHAPE_TURN_DEG = 30  # walls may lean this far from square to the mouth (assumed)
+
+
+def _chords(n_poly, centre, axis, span):
+    """Median width of the region across `axis`, between a quarter and three quarters of
+    its reach along it from `centre`; None if it has none."""
+    across = np.array([-axis[1], axis[0]])
+    ring = np.asarray(n_poly.exterior.coords)
+    far = float(np.max((ring - centre) @ axis))
+    big = 4 * (far + span)
+    chords = []
+    for f in np.linspace(0.25, 0.75, 9):
+        p = centre + axis * far * f
+        cut = n_poly.intersection(LineString([p - across * big, p + across * big]))
+        if not cut.is_empty:
+            chords.append(cut.length)
+    return float(np.median(chords)) if chords else None
+
+
+def _bite(n_poly, m0, m1):
+    """(depth, width, wall turn deg) of one notch region, or None when it is no notch.
+    The walls run along the direction, within SHAPE_TURN_DEG of the mouth's inward
+    normal, across which the region is narrowest; the width is that narrowest median
+    chord (_chords). Depth runs from the mouth centre to the floor along the normal."""
+    u = _unit(m1 - m0)
+    nrm = np.array([-u[1], u[0]])  # inward for a counterclockwise outline
+    centre = (m0 + m1) / 2
+    ring = np.asarray(n_poly.exterior.coords)
+    depth = float(np.max((ring - centre) @ nrm))
+    if depth < SHAPE_MIN_DEPTH_MM:
+        return None
+    if n_poly.area < SHAPE_RECT * n_poly.minimum_rotated_rectangle.area:
+        return None
+    span = math.hypot(*(m1 - m0))
+    best = None
+    for deg in range(-SHAPE_TURN_DEG, SHAPE_TURN_DEG + 1):
+        a = math.radians(deg)
+        axis = np.array([math.cos(a) * nrm[0] - math.sin(a) * nrm[1],
+                         math.sin(a) * nrm[0] + math.cos(a) * nrm[1]])
+        w = _chords(n_poly, centre, axis, span)
+        if w is not None and (best is None or w < best[0]):
+            best = (w, deg)
+    if best is None:
+        return None
+    return depth, best[0], float(best[1])
+
+
+def _bites(outer_poly, part):
+    """[(bite polygon, mouth start, mouth end)] for the regions of `outer_poly` outside
+    `part`, mouths on outer_poly's boundary in its (counterclockwise) direction."""
+    out = []
+    bites = outer_poly.difference(part)
+    for g in getattr(bites, "geoms", [bites]):
+        if g.is_empty or g.geom_type != "Polygon" or g.area < 0.1:
+            continue
+        g = orient(g, sign=1.0)
+        ring = np.asarray(g.segmentize(0.05).exterior.coords)[:-1]
+        mouth = _mouth(ring, outer_poly.exterior)
+        if mouth is not None:
+            # Both rings run counterclockwise with the bite on their left along the mouth:
+            # the bite's ring crosses the mouth in the outer ring's direction.
+            out.append((g, *(np.asarray(q, float) for q in mouth)))
+    return out
+
+
+def _bridge(ring, m0, m1, width):
+    """The closed ring with its mouth from m0 to m1 replaced by the line or circle that
+    fits the ring either side of it (a `width` of outline each side). Closing with a disc
+    leaves a dent at each mouth; the edge the notch was cut from continues across it."""
+    n = len(ring)
+    i0 = int(np.argmin(np.hypot(*(ring - m0).T)))
+    i1 = int(np.argmin(np.hypot(*(ring - m1).T)))
+    span = (i1 - i0) % n
+    seglen = float(np.median(np.hypot(*np.diff(ring, axis=0).T))) or 0.05
+    k = max(3, round(width / seglen))
+    side = np.array([ring[(i0 - m) % n] for m in range(k)]
+                    + [ring[(i1 + m) % n] for m in range(k)])
+    inside = [(i0 + m) % n for m in range(1, span)]
+    a, b = ring[i0], ring[i1]
+    u = _unit(b - a)
+    nrm = np.array([-u[1], u[0]])
+    if np.max(np.abs((side - a) @ nrm)) <= STRAIGHT_MM:
+        for q in inside:
+            ring[q] = a + u * float((ring[q] - a) @ u)
+        return ring
+    c, r, worst = _kasa(side)
+    for q in inside:
+        if worst <= ARC_FIT_MM:
+            ring[q] = c + _unit(ring[q] - c) * r
+        else:
+            ring[q] = a + u * float((ring[q] - a) @ u)
+    return ring
+
+
+def shape_notches(pts_mm, plan):
+    """bv trace --notch-shape: notches found from a closed traced polyline (part mm,
+    before fitting), for drawings whose notch walls are too short and ragged for the
+    fitter. Closing the outline with a disc wider than any strip's notch fills each notch;
+    the edge either side is continued across its mouth, and a filled region that is
+    roughly rectangular and at least SHAPE_MIN_DEPTH_MM deep is a notch. Other filled
+    regions (inside corners, dents) are emptied again. Returns (the
+    un-notched outline's points, counterclockwise, without the closing point; [(mouth
+    start, mouth end, depth, width, wall turn deg)])."""
+    part = Polygon(pts_mm).buffer(0)
+    if part.geom_type == "MultiPolygon":
+        part = max(part.geoms, key=lambda g: g.area)
+    r = _closing_radius(plan)
+    closed = part.buffer(r, quad_segs=32).buffer(-r, quad_segs=32)
+    if closed.geom_type == "MultiPolygon":
+        closed = max(closed.geoms, key=lambda g: g.area)
+    closed = orient(Polygon(closed.exterior), sign=1.0).segmentize(0.05)
+    ring = np.asarray(closed.exterior.coords)[:-1].copy()
+    for _, m0, m1 in _bites(closed, part):
+        ring = _bridge(ring, m0, m1, max(math.hypot(*(m1 - m0)), 1.0))
+    outer = orient(Polygon(ring).buffer(0), sign=1.0)
+    if outer.geom_type == "MultiPolygon":
+        outer = max(outer.geoms, key=lambda g: g.area)
+    found, keep = [], [part]
+    for g, m0, m1 in _bites(outer, part):
+        got = _bite(g, m0, m1)
+        if got is not None:
+            found.append((m0, m1, *got))
+            keep.append(g)
+    # Only notches stay filled: a filleted inside corner or a shallow dent goes back to
+    # the traced line.
+    filled = unary_union(keep).buffer(1e-6).buffer(-1e-6)
+    if filled.geom_type == "MultiPolygon":
+        filled = max(filled.geoms, key=lambda g: g.area)
+    filled = orient(Polygon(filled.exterior), sign=1.0)
+    return np.asarray(filled.exterior.coords)[:-1], found
+
+
+def _smooth_at(m0, m1, start, segs):
+    """Rebuild the edge under a notch mouth: the fitted segments under both mouth ends and
+    their neighbours, as far as one line (within STRAIGHT_MM) or one circle (ARC_FIT_MM)
+    holds them all, become that one line or arc. The fitter often splits a closed mouth
+    into short curves, or puts a vertex inside it; a notch needs one line or arc edge.
+    Never across the outline's start. Unchanged when no line or circle fits."""
+    segs = [dict(s) for s in segs]
+    starts = [np.asarray(start, float)] + [np.asarray(s["to"], float) for s in segs[:-1]]
+    pts = [np.asarray(segment_points(tuple(starts[q]), segs[q]), float) for q in range(len(segs))]
+
+    def nearest(p):
+        return min(range(len(segs)), key=lambda q: float(np.min(np.hypot(*(pts[q] - p).T))))
+
+    def fit(i, j):
+        a, b = starts[i], np.asarray(segs[j]["to"], float)
+        run = np.vstack([a] + pts[i: j + 1])
+        u = _unit(b - a)
+        if np.max(np.abs((run - a) @ np.array([-u[1], u[0]]))) <= STRAIGHT_MM:
+            return {"type": "line", "to": b.tolist()}
+        c, r, worst = _kasa(run)
+        if worst > ARC_FIT_MM or r > 2000.0:
+            return None
+        ccw = _cross(b - a, c - a) > 0  # centre left of the chord: a counterclockwise arc
+        _, sweep = arc_sweep(tuple(a), tuple(b), tuple(c), ccw)
+        if abs(sweep) > math.pi:
+            return None  # the run turns back on itself: no edge for a notch
+        return {"type": "arc", "to": b.tolist(), "radius": r, "ccw": bool(ccw), "large": False}
+
+    i, j = sorted((nearest(m0), nearest(m1)))
+    if j - i > len(segs) // 2:
+        return segs  # the mouth spans the outline's start
+    if i == j and segs[i]["type"] in ("line", "arc"):
+        return segs
+    best = fit(i, j)
+    if best is None:
+        return segs
+    grew = True
+    while grew:
+        grew = False
+        for ni, nj in ((i - 1, j), (i, j + 1)):
+            if ni < 0 or nj >= len(segs):
+                continue
+            got = fit(ni, nj)
+            if got is not None:
+                i, j, best, grew = ni, nj, got, True
+    segs[i: j + 1] = [best]
+    return segs
+
+
+def notches_from_shape(outline, found, plan):
+    """{"outline", "notches", "flags"} for notches from shape_notches on a fitted outline
+    of the closed polyline. Widths are matched to materials as in detect_notches."""
+    start, segs = outline["start"], [dict(s) for s in outline["segments"]]
+    for m0, m1, *_ in found:
+        segs = _smooth_at(m0, m1, start, segs)
+    return _features(found, start, segs, plan)

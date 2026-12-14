@@ -100,6 +100,12 @@ def build_parser():
         "notches) are cut from it",
     )
     tr.add_argument(
+        "--notch-shape",
+        action="store_true",
+        help="with --fit --plan: find notches from the traced outline's shape before fitting "
+        "(small notches drawn with a heavy line on a coarse scan)",
+    )
+    tr.add_argument(
         "--cells",
         action="store_true",
         help="trace every paper cell on its own (parts sharing lines); all cells returned",
@@ -440,6 +446,11 @@ def _trace(args):
                 scale = abs(np.linalg.det(t[:, :2])) ** 0.5
                 pts = cut_boxes(pts, [to_mm(b) for b in o["notch_boxes_px"]],
                                 o["stroke_px"] * scale)
+            shaped = None
+            if args.notch_shape and plan is not None:
+                from balsa_vectorize.notch import shape_notches
+
+                pts, shaped = shape_notches(pts, plan)
             tol = drawing_tolerance(pts, untrusted) if args.tol == "auto" else args.tol
             if args.tol == "auto" and o.get("rounding_px"):
                 # --fill rounds outside corners by rounding_px; don't fit those curves.
@@ -457,7 +468,13 @@ def _trace(args):
                     circle = {"type": "hole", "outline": fit_outline(h_mm, tol=tol),
                               "purpose": None}
                 o["holes"].append(circle)
-            if plan is not None:
+            if shaped is not None:
+                from balsa_vectorize.notch import notches_from_shape
+
+                found = notches_from_shape(o["outline"], shaped, plan)
+                o["outline"], o["notches"] = found["outline"], found["notches"]
+                o["flags"] = o["flags"] + found["flags"]
+            elif plan is not None:
                 from balsa_vectorize.notch import detect_notches
 
                 found = detect_notches(o["outline"], plan, signs=args.notch_signs)
