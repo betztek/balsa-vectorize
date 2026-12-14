@@ -490,13 +490,25 @@ function step(k) {
     view = { s, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
     applyView();
   }
-  svg.addEventListener("pointerdown", (e) => { svg.setPointerCapture(e.pointerId);
-    pts.set(e.pointerId, [e.clientX, e.clientY]); last = null; });
+  // The pointer is captured only once it moves (a drag): capturing on pointerdown would
+  // send the click to the svg instead of the part under the pointer.
+  let down = null, dragged = false;
+  svg.addEventListener("pointerdown", (e) => {
+    pts.set(e.pointerId, [e.clientX, e.clientY]); last = null;
+    down = [e.clientX, e.clientY]; dragged = false;
+  });
+  svg.addEventListener("click", (e) => { if (dragged) { e.stopPropagation(); dragged = false; } },
+    true);
   const up = (e) => { pts.delete(e.pointerId); last = null; };
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
   svg.addEventListener("pointermove", (e) => {
     if (!pts.has(e.pointerId) || !(current || sheetShown)) return;
+    if (!svg.hasPointerCapture(e.pointerId) && down &&
+        (pts.size > 1 || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4)) {
+      svg.setPointerCapture(e.pointerId);
+      dragged = true;
+    }
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     const a = [...pts.values()];
     const cx = a.reduce((q, p) => q + p[0], 0) / a.length;

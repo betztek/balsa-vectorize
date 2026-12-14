@@ -145,3 +145,23 @@ def test_sheet_opens_full_size_in_the_zoomable_view(browser, page_url):
     expect(page.locator("#dtitle")).not_to_have_text("Sheet sheet1")
     assert errors == []
     ctx.close()
+
+
+def test_real_mouse_click_opens_a_part_on_the_sheet(browser, page_url):
+    """A real click (pointerdown, pointerup, click), not a dispatched event: the pan/zoom
+    handler must not swallow it. Desktop, both the full-size sheet and a part's context."""
+    ctx, page, errors = _open(browser, page_url, DESKTOP)
+    page.locator("#tab-sheets").click()
+    page.locator(".open-sheet").first.click()
+    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1")
+    box = page.locator("#view path").first.bounding_box()
+    # The outline's inside is clickable too (a near-transparent fill): click its middle.
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    expect(page.locator("#dtitle")).not_to_have_text("Sheet sheet1")
+    first = page.locator("#dtitle").text_content()
+    page.locator("#whole").click()
+    other = page.locator("#view g.others path").first.bounding_box()
+    page.mouse.click(other["x"] + other["width"] / 2, other["y"] + other["height"] / 2)
+    expect(page.locator("#dtitle")).not_to_have_text(first)
+    assert errors == []
+    ctx.close()
