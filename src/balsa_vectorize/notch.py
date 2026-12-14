@@ -11,6 +11,7 @@ material's thickness (or width: `across`) plus fit; a notch matching no material
 `mates: null`, its `measured_width_mm` and a flag, so a person decides. Widths are never stored for matched notches (part-model.md).
 """
 
+import itertools
 import math
 
 import numpy as np
@@ -58,16 +59,20 @@ def _starts(outline):
     return pts
 
 
-def _match(width, plan):
+def _match(width, plan, shape="rect"):
     """(material id, across, other ids) whose computed width is nearest the measured one,
     or None. On a tie (3/32" sheet and 3/32" sq. strip) a strip wins: notches hold spars
-    and stringers. The other tied ids are returned so the caller can flag them."""
+    and stringers. The other tied ids are returned so the caller can flag them. A V holds
+    a strip set on edge: only strips with a width, across their corners."""
     found = []
     for m in plan.get("materials") or []:  # a plan may not list its stock yet
         fit = fit_for(m["id"], plan)["fit_mm"]
-        options = [("thickness", m.get("measured_thickness_mm") or m["nominal_thickness_mm"])]
-        if m.get("width_mm"):
-            options.append(("width", m.get("measured_width_mm") or m["width_mm"]))
+        t = m.get("measured_thickness_mm") or m["nominal_thickness_mm"]
+        w = m.get("measured_width_mm") or m.get("width_mm")
+        if shape == "v":
+            options = [("diagonal", math.hypot(t, w))] if w else []
+        else:
+            options = [("thickness", t)] + ([("width", w)] if w else [])
         for across, size in options:
             err = abs(size + fit - width)
             if err <= WIDTH_TOL_MM:
@@ -279,13 +284,16 @@ def _features(found, start, new, plan):
     None for square) on the un-notched outline `start`, `new`. A direction turned at least
     SKEW_KEEP_DEG from the edge's inward normal there becomes the notch's angle_deg."""
     notches, flags, ties = [], [], {}
-    for m0, m1, depth, width, walls in found:
+    for m0, m1, depth, width, walls, *more in found:
+        shape = more[0] if more else "rect"
+        if shape == "v":
+            walls = None  # a V's walls aren't parallel; its axis is the edge's normal
         centre = (m0 + m1) / 2
         edge, pos = _locate(centre, start, new)
         if edge is None:
             flags.append(f"notch at {centre.round(2).tolist()} sits on no line or arc edge")
             continue
-        match = _match(width, plan)
+        match = _match(width, plan, shape)
         notch = {
             "type": "notch",
             "mates": None,
@@ -293,6 +301,8 @@ def _features(found, start, new, plan):
             "position_mm": pos,
             "depth_mm": depth,
         }
+        if shape == "v":
+            notch["shape"] = "v"
         skew = None
         if walls is not None:
             a = start if edge == 0 else new[edge - 1]["to"]
@@ -307,8 +317,8 @@ def _features(found, start, new, plan):
             )
         else:
             notch["mates"] = match[0]
-            if match[1] == "width":
-                notch["across"] = "width"
+            if match[1] != "thickness":
+                notch["across"] = match[1]
             for other in match[2]:
                 ties.setdefault((match[0], other), 0)
                 ties[(match[0], other)] += 1
@@ -408,19 +418,26 @@ def cut_boxes(outline_mm, boxes_mm, stroke_mm):
 SHAPE_MARGIN_MM = 0.5  # closing radius: half the widest strip plus this (assumed)
 SHAPE_MIN_DEPTH_MM = 0.5  # shallower bites are line wobble, not notches (assumed)
 SHAPE_RECT = 0.75  # a notch fills at least this share of its bounding rectangle (assumed)
+SHAPE_V_MATCH = 0.2  # a V differs from its triangle by at most this share of its area (assumed)
+V_ON_LINE = 0.25  # half a mouth past each corner, the outline is this share of it off the line (assumed)
 
 
 def _closing_radius(plan):
-    """Half the widest notch a strip in the plan could need, plus a margin: closing the
-    outline with a disc this size fills every notch, and no concave curve wider than it."""
+    """Half the widest notch a strip in the plan could need (or the wall of a V for a
+    strip on edge, if longer), plus a margin: closing the outline with a disc this size
+    fills every notch, and no concave curve wider than it."""
     mats = [m for m in plan["materials"] if m.get("kind") == "strip"] or plan["materials"]
-    widest = max(
-        max(m.get("measured_thickness_mm") or m["nominal_thickness_mm"],
-            m.get("measured_width_mm") or m.get("width_mm") or 0.0)
-        + fit_for(m["id"], plan)["fit_mm"]
-        for m in mats
-    )
-    return widest / 2 + SHAPE_MARGIN_MM
+    reach = 0.0
+    for m in mats:
+        t = m.get("measured_thickness_mm") or m["nominal_thickness_mm"]
+        w = m.get("measured_width_mm") or m.get("width_mm") or 0.0
+        fit = fit_for(m["id"], plan)["fit_mm"]
+        reach = max(reach, (max(t, w) + fit) / 2)
+        if w:
+            # A V for the strip on edge, seated to its centre: a disc as wide as its walls
+            # are long rests on the mouth corners instead of sliding in.
+            reach = max(reach, (math.hypot(t, w) + fit) / math.sqrt(2))
+    return reach + SHAPE_MARGIN_MM
 
 
 def _mouth(ring, outer):
@@ -491,7 +508,7 @@ def _wall_fit(dense, centre, axis, nrm, m0, m1, deg):
     return turn, d
 
 
-def _bite(n_poly, m0, m1):
+def _bite(n_poly, m0, m1, outer=None):
     """(depth, width, walls' inward direction) of one notch region, or None when it is no
     notch.
     The walls run along the direction, within SHAPE_TURN_DEG of the mouth's inward
@@ -505,6 +522,9 @@ def _bite(n_poly, m0, m1):
     ring = np.asarray(n_poly.exterior.coords)
     if float(np.max((ring - centre) @ nrm)) < SHAPE_MIN_DEPTH_MM:
         return None
+    v = _v_bite(n_poly, ring, m0, m1, centre, nrm, outer)
+    if v is not None:
+        return v
     span = math.hypot(*(m1 - m0))
     dense = np.asarray(n_poly.segmentize(0.05).exterior.coords)
     best = None
@@ -541,7 +561,50 @@ def _bite(n_poly, m0, m1):
         return None
     if depth < SHAPE_MIN_DEPTH_MM:
         return None
-    return depth, width, axis
+    return depth, width, axis, "rect"
+
+
+def _v_bite(n_poly, ring, m0, m1, centre, nrm, outer=None):
+    """(depth, width, inward normal, "v") when the region is a V: close to the triangle
+    of its mouth and its deepest point (SHAPE_V_MATCH of the triangle's area, symmetric
+    difference), the apex over the mouth's middle third, and the outline `outer` running
+    on along the mouth line past both corners (else it is an inside corner, not a notch).
+    The depth runs to where lines fitted to the two walls meet: a traced line rounds the
+    apex. Else None."""
+    depths = (ring - centre) @ nrm
+    apex = ring[int(np.argmax(depths))]
+    u = _unit(m1 - m0)
+    span = math.hypot(*(m1 - m0))
+    off = float((apex - centre) @ u)
+    tri = Polygon([m0, m1, apex])
+    if tri.area <= 0 or abs(off) > span / 6:
+        return None
+    if n_poly.symmetric_difference(tri).area > SHAPE_V_MATCH * tri.area:
+        return None
+    if outer is not None:
+        s0, s1 = outer.project(Point(m0)), outer.project(Point(m1))
+        for s in (s0 - span / 2, s1 + span / 2):
+            q = np.asarray(outer.interpolate(s % outer.length).coords[0])
+            if abs(float((q - m0) @ nrm)) > V_ON_LINE * span:
+                return None
+    depth = float(depths.max())
+    dense = np.asarray(n_poly.segmentize(0.05).exterior.coords)
+    d = (dense - centre) @ nrm
+    side = (dense - centre) @ u
+    band = (d >= 0.2 * depth) & (d <= 0.8 * depth)
+    lines = []
+    for wall in (dense[band & (side < off)], dense[band & (side >= off)]):
+        if len(wall) < 5:
+            return depth, span, nrm, "v"
+        c = wall.mean(axis=0)
+        lines.append((c, np.linalg.svd(wall - c)[2][0]))
+    (c0, d0), (c1, d1) = lines
+    den = _cross(d0, d1)
+    if abs(den) > 1e-9:
+        meet = c0 + d0 * (_cross(c1 - c0, d1) / den)
+        # Noisy walls can meet far off: the rounding is a line width, not a third.
+        depth = min(max(depth, float((meet - centre) @ nrm)), 1.5 * depth)
+    return depth, span, nrm, "v"
 
 
 def _bites(outer_poly, part):
@@ -616,7 +679,7 @@ def shape_notches(pts_mm, plan):
         outer = max(outer.geoms, key=lambda g: g.area)
     found, keep = [], [part]
     for g, m0, m1 in _bites(outer, part):
-        got = _bite(g, m0, m1)
+        got = _bite(g, m0, m1, outer.exterior)
         if got is not None:
             found.append((m0, m1, *got))
             keep.append(g)
@@ -629,6 +692,21 @@ def shape_notches(pts_mm, plan):
     return np.asarray(filled.exterior.coords)[:-1], found
 
 
+DENSE_MM = 0.1  # spacing of the points a segment is judged by in _smooth_at (assumed)
+
+
+def _dense(p0, after):
+    """Points along a segment after p0 (segment_points), at most DENSE_MM apart: a line
+    gives only its end point, which makes a far corner look nearer than the line and lets
+    a circle fit three corners."""
+    poly = np.vstack([np.asarray(p0, float)[None], np.asarray(after, float)])
+    out = []
+    for a, b in itertools.pairwise(poly):
+        n = max(1, math.ceil(math.hypot(*(b - a)) / DENSE_MM))
+        out.extend(a + (b - a) * (k / n) for k in range(1, n + 1))
+    return np.asarray(out)
+
+
 def _smooth_at(m0, m1, start, segs):
     """Rebuild the edge under a notch mouth: the fitted segments under both mouth ends and
     their neighbours, as far as one line (within STRAIGHT_MM) or one circle (ARC_FIT_MM)
@@ -637,7 +715,7 @@ def _smooth_at(m0, m1, start, segs):
     Never across the outline's start. Unchanged when no line or circle fits."""
     segs = [dict(s) for s in segs]
     starts = [np.asarray(start, float)] + [np.asarray(s["to"], float) for s in segs[:-1]]
-    pts = [np.asarray(segment_points(tuple(starts[q]), segs[q]), float) for q in range(len(segs))]
+    pts = [_dense(starts[q], segment_points(tuple(starts[q]), segs[q])) for q in range(len(segs))]
 
     def nearest(p):
         return min(range(len(segs)), key=lambda q: float(np.min(np.hypot(*(pts[q] - p).T))))
@@ -748,6 +826,23 @@ def notches_from_shape(outline, found, plan):
     """{"outline", "notches", "flags"} for notches from shape_notches on a fitted outline
     of the closed polyline. Widths are matched to materials as in detect_notches."""
     start, segs = outline["start"], [dict(s) for s in outline["segments"]]
-    for m0, m1, *_ in found:
+    for m0, m1, *rest in found:
         segs = _smooth_at(m0, m1, start, segs)
+        if rest[-1] == "v":
+            segs = _line_at(m0, m1, start, segs)
     return _features(found, start, segs, plan)
+
+
+def _line_at(m0, m1, start, segs):
+    """A V notch is cut only from a line edge: when the mouth lies on a nearly straight
+    arc (the fitter often bends a long edge slightly), that arc is split, with one line
+    across the mouth (_bridge_locally). Unchanged when the outline there isn't straight
+    within STRAIGHT_MM."""
+    starts = [np.asarray(start, float)] + [np.asarray(s["to"], float) for s in segs[:-1]]
+    pts = [_dense(starts[q], segment_points(tuple(starts[q]), segs[q])) for q in range(len(segs))]
+    centre = (np.asarray(m0) + np.asarray(m1)) / 2
+    k = min(range(len(segs)), key=lambda q: float(np.min(np.hypot(*(pts[q] - centre).T))))
+    if segs[k]["type"] != "arc":
+        return segs
+    out = _bridge_locally(m0, m1, start, segs, starts, pts, k, k)
+    return out if len(out) == len(segs) + 2 and out[k + 1]["type"] == "line" else segs

@@ -26,8 +26,10 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    0.25 mm over the strip, so they keep `mates: null` for a person to pick.
 5. V notches: a leading edge "set on edge" (a square strip turned 45 deg, KK Cadet ribs)
    sits in a V notch. Part model, cutting and DXF export done 2026-12-14 (`shape: v`,
-   `across: diagonal`). Left: finding V notches when tracing (the notch detectors keep
-   rectangles), and V notches on arc edges.
+   `across: diagonal`). `bv trace --notch-shape` finds them (2026-12-14, synthetic
+   only). Left: try it on KK Cadet's ribs; the segment-based detector (without
+   `--notch-shape`) still finds only rectangles; V notches on arc edges; a V within
+   half its width of a corner is dropped without a flag.
 6. Sharp points (rib trailing edges): the fitter restores them (2026-12-14, DECISIONS).
    Left: a traced tip that comes out blunt (about 1.5 mm across, 3 of Mr Mulligan
    303E's 18 ribs) is not extended to a point.

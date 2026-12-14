@@ -722,3 +722,20 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   cases a traced nose needs first. Detection is not done yet (STATUS).
 - Status: Claude, owner review pending.
 
+## 2026-12-14: Finding V notches when tracing (`--notch-shape`)
+
+- Question: how does `bv trace --notch-shape` tell a V from a rectangle, and from an
+  inside corner, which is also a filled triangle?
+- Decision: a filled region is a V when it differs from the triangle of its mouth and
+  its deepest point by at most 20% of the triangle's area, the apex lies over the mouth's
+  middle third, and the outline half a mouth past each corner stays within a quarter of
+  the mouth of the mouth line (an inside corner turns away). Its depth runs to where
+  lines fitted to the two walls meet (a traced line rounds the apex). The width matches
+  only strips with a width, across their corners. The closing disc grows to the wall
+  length of the widest such V (seated to its centre) plus the margin, so it rests on the
+  mouth corners instead of sliding in. A V whose mouth lies on a nearly straight arc
+  (the fitter bends long edges) gets one line across the mouth. Thresholds assumed;
+  checked on synthetic 3/32 in V notches (three seeds) and the existing shape tests.
+- Also fixed: `_smooth_at` judged lines by their end points only, so a mouth on a
+  straight edge could merge a whole rectangle into one degenerate line.
+- Status: Claude, owner review pending.
