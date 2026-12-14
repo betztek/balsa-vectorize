@@ -13,7 +13,7 @@ import ezdxf
 
 from balsa_vectorize import __version__
 from balsa_vectorize.geometry import arc_center, arc_sweep, bbox, cubic_point, cut_notches, flatten
-from balsa_vectorize.part import fit_for, notch_width, notches
+from balsa_vectorize.part import fit_for, notch_cut, notch_width, notches
 
 CUT_LAYER = "CUT"
 CUT_COLOR = 1  # red, AutoCAD colour index
@@ -42,7 +42,7 @@ def _check_fit(parts, plan):
 def _cut_segments(part, plan):
     o = part["outline"]
     cuts = [
-        (n["edge"], n["position_mm"], n["depth_mm"], notch_width(n, plan), n.get("angle_deg", 0.0))
+        notch_cut(n, plan)
         for n in notches(part)
     ]
     try:

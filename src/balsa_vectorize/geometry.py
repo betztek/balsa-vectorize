@@ -131,7 +131,9 @@ def _turn(v, deg):
 
 def cut_notches(start, segments, notches):
     """Segments with notches cut in. Each notch is (edge index, position_mm, depth_mm,
-    width_mm[, angle_deg]).
+    width_mm[, angle_deg[, shape]]), shape "rect" (default) or "v": a V's walls run from
+    the mouth corners to an apex `depth` in from the edge's centre point (line edges only,
+    walls not turned).
 
     Notches sit on line or arc edges (part-model.md); the inside is left of travel (CCW).
     The cut is a rectangle square to the edge at the notch's centre: walls along the
@@ -140,8 +142,10 @@ def cut_notches(start, segments, notches):
     walls meet the edge.
     """
     by_edge = {}
-    for edge, pos, depth, width, *angle in notches:
-        by_edge.setdefault(edge, []).append((pos, depth, width, angle[0] if angle else 0.0))
+    for edge, pos, depth, width, *more in notches:
+        angle = more[0] if more else 0.0
+        shape = more[1] if len(more) > 1 else "rect"
+        by_edge.setdefault(edge, []).append((pos, depth, width, angle, shape))
     out = []
     p0 = tuple(start)
     for i, seg in enumerate(segments):
@@ -155,8 +159,13 @@ def cut_notches(start, segments, notches):
         here = p0
         spill_end = False
         edge_notches = sorted(by_edge[i])
-        for k, (pos, depth, width, angle) in enumerate(edge_notches):
+        for k, (pos, depth, width, angle, shape) in enumerate(edge_notches):
             m, t, n = edge_frame(p0, seg, pos)
+            if shape not in ("rect", "v"):
+                raise ValueError(f"notch at {pos} mm on edge {i}: shape {shape!r}, not rect or v")
+            if shape == "v" and (seg["type"] != "line" or angle):
+                raise ValueError(f"V notch at {pos} mm on edge {i}: only on a line edge, walls "
+                                 "not turned")
             if abs(angle) >= 80.0:
                 raise ValueError(f"notch at {pos} mm on edge {i}: walls turned {angle} deg, "
                                  "under 80 either way")
@@ -202,18 +211,24 @@ def cut_notches(start, segments, notches):
                 mb = _wall_meets_line(m, t, n, width / 2, p0, end)
             else:
                 mb = _wall_meets_arc(p0, seg, m, t, n, width / 2)
-            fa = (m[0] - t[0] * width / 2 + n[0] * depth, m[1] - t[1] * width / 2 + n[1] * depth)
-            fb = (m[0] + t[0] * width / 2 + n[0] * depth, m[1] + t[1] * width / 2 + n[1] * depth)
+            if shape == "v":  # one floor point: the apex
+                if spill_a or spill_b:
+                    raise ValueError(f"V notch at {pos} mm on edge {i} runs off the edge")
+                fa = fb = (m[0] + n[0] * depth, m[1] + n[1] * depth)
+            else:
+                fa = (m[0] - t[0] * width / 2 + n[0] * depth,
+                      m[1] - t[1] * width / 2 + n[1] * depth)
+                fb = (m[0] + t[0] * width / 2 + n[0] * depth,
+                      m[1] + t[1] * width / 2 + n[1] * depth)
             if not spill_a:
                 out.append(
                     {"type": "line", "to": list(ma)} if seg["type"] == "line"
                     else _arc_to(here, ma, seg)
                 )
-            out += [
-                {"type": "line", "to": list(fa)},
-                {"type": "line", "to": list(fb)},
-                {"type": "line", "to": list(mb)},
-            ]
+            out += [{"type": "line", "to": list(fa)}]
+            if fb != fa:
+                out += [{"type": "line", "to": list(fb)}]
+            out += [{"type": "line", "to": list(mb)}]
             last, here = b, mb
         if not spill_end:
             out.append(
