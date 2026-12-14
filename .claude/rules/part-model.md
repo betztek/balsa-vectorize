@@ -50,6 +50,14 @@ swaps) depend on this.
   width_mm?, grain}`. Nominal comes from the plan; measured from calipers.
 - `fit`: `{default: {fit_mm, kerf_mm}, <material id>: {fit_mm, kerf_mm}}`, mm. A notch
   uses the entry for its mated material, else `default` (assumed, 2026-12-12).
+- `notch_walls`: which way traced rect notches' walls run, set by `bv make-part`. A mode,
+  or `{default: mode, <part id>: mode}`. `drawn` (default): as the tracer read the
+  drawing. `surface`: square to the notch's own edge, flush to the surface. `spar-axis`:
+  along the axis the part's notch walls share (their mean, notches within 10 deg of each
+  other as lines; others stay as drawn). A slot deeper than 3 widths (a tip or tongue
+  slot) stays as drawn in every mode. Anything but `drawn` is a deliberate correction
+  of the drawing (a poor drawing, or a re-engineered part): the part records it in
+  `provenance.notch_walls` and a flag (owner, 2026-12-14).
 
 ## parts/<part-id>.json
 
@@ -61,7 +69,7 @@ swaps) depend on this.
 | `grain_deg` | grain direction relative to the part's x axis |
 | `outline` | closed path in mm, part-local coordinates: lines, arcs, cubic splines |
 | `features` | list of typed features, below |
-| `provenance` | `sheet` id, `transform` (sheet px → part mm, below), `crop_px` `[u0, v0, u1, v1]` (the region's box), `tool`, `version`; traced parts also `fit_tol_mm` |
+| `provenance` | `sheet` id, `transform` (sheet px → part mm, below), `crop_px` `[u0, v0, u1, v1]` (the region's box), `tool`, `version`; traced parts also `fit_tol_mm`; `notch_walls` `{mode, set_by, changed: [{notch, drawn_angle_deg, angle_deg}]}` when plan.yaml corrects the drawn walls (`notch` indexes the part's notches) |
 | `status` | `traced` → `verified` → `approved` (only the owner sets `approved`); `generated` for synthetic ground truth; `reference` for a part imported from a third-party CAD file (below) |
 | `flags` | open questions, e.g. "outline hidden under hatching at TE" |
 

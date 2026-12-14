@@ -1,10 +1,16 @@
 """One traced outline (`bv trace --fit` output) to a part file (part-model.md)."""
 
+import math
+
 import numpy as np
 
 from balsa_vectorize import __version__
-from balsa_vectorize.geometry import flatten
-from balsa_vectorize.part import transform_part
+from balsa_vectorize.geometry import cut_notches, edge_frame, flatten
+from balsa_vectorize.part import edge_ends, notch_cut, notch_width, notches, transform_part
+
+NOTCH_WALLS = ("drawn", "surface", "spar-axis")
+SPAR_AXIS_DEG = 10.0  # notch walls this close (as lines) share a spar axis (assumed)
+SLOT_RATIO = 3.0  # a notch deeper than this many widths is a slot: walls stay as drawn (assumed)
 
 
 class MakePartError(Exception):
@@ -43,6 +49,102 @@ def pick_outline(outlines, index=None):
             "belongs to this part"
         )
     return best, flags
+
+
+def _walls_mode(plan, part_id):
+    """(mode, where plan.yaml set it) from plan.yaml notch_walls."""
+    cfg = plan.get("notch_walls", "drawn")
+    if isinstance(cfg, dict):
+        if part_id in cfg:
+            mode, where = cfg[part_id], f"plan.yaml notch_walls.{part_id}"
+        else:
+            mode, where = cfg.get("default", "drawn"), "plan.yaml notch_walls"
+    else:
+        mode, where = cfg, "plan.yaml notch_walls"
+    if mode not in NOTCH_WALLS:
+        raise MakePartError("bad_notch_walls",
+                            f"notch_walls {mode!r} for {part_id}: one of {', '.join(NOTCH_WALLS)}")
+    return mode, where
+
+
+def _frame(part, n):
+    p0, _ = edge_ends(part["outline"], n["edge"])
+    _, _, inward = edge_frame(p0, part["outline"]["segments"][n["edge"]], n["position_mm"])
+    return math.degrees(math.atan2(inward[1], inward[0]))
+
+
+def _spar_axis(dirs):
+    """Indices of the largest group of wall directions (deg) within SPAR_AXIS_DEG of each
+    other as lines, and their mean axis (deg, mod 180); ([], None) under 2."""
+    def apart(a, b):
+        d = abs(a - b) % 180.0
+        return min(d, 180.0 - d)
+
+    best = []
+    for a in dirs:
+        group = [k for k, b in enumerate(dirs) if apart(a, b) <= SPAR_AXIS_DEG]
+        if len(group) > len(best):
+            best = group
+    if len(best) < 2:
+        return [], None
+    c = sum(complex(math.cos(math.radians(2 * dirs[k])), math.sin(math.radians(2 * dirs[k])))
+            for k in best)
+    return best, math.degrees(math.atan2(c.imag, c.real)) / 2
+
+
+def align_notches(part, plan):
+    """Apply plan.yaml notch_walls to the part's rect notches, in place (part-model.md).
+    A mode other than drawn is a correction of the drawing: recorded in
+    provenance.notch_walls and a flag. Returns the part."""
+    mode, where = _walls_mode(plan, part["id"])
+    if mode == "drawn":
+        return part
+    ns = [n for n in notches(part) if n.get("shape", "rect") == "rect"
+          and n["depth_mm"] <= SLOT_RATIO * notch_width(n, plan)]
+    slots = sum(1 for n in notches(part) if n.get("shape", "rect") == "rect") - len(ns)
+    normal = [_frame(part, n) for n in ns]
+    drawn = [n.get("angle_deg", 0.0) for n in ns]
+    if mode == "surface":
+        target = [0.0] * len(ns)
+    else:
+        group, axis = _spar_axis([a + d for a, d in zip(normal, drawn, strict=True)])
+        target = list(drawn)
+        for k in group:
+            # The axis, pointing into the part like the notch's own walls.
+            t = (axis - normal[k] + 90.0) % 180.0 - 90.0
+            target[k] = t
+    flags = [f for f in part.get("flags", [])
+             if "from square to their edge" not in f and "as drawn (angle_deg)" not in f]
+    if mode == "spar-axis" and len(ns) >= 2 and target == drawn:
+        flags.append("notch walls: spar-axis asked, but no 2 notches share an axis; as drawn")
+    changed = []
+    for n, a0, a1 in zip(ns, drawn, target, strict=True):
+        if abs(a1) < 1e-9:
+            n.pop("angle_deg", None)
+        else:
+            n["angle_deg"] = a1
+        if abs(a1 - a0) > 1e-9:
+            changed.append({"notch": notches(part).index(n), "drawn_angle_deg": a0,
+                            "angle_deg": a1 if abs(a1) >= 1e-9 else 0.0})
+    o = part["outline"]
+    try:
+        cut_notches(o["start"], o["segments"], [notch_cut(n, plan) for n in notches(part)])
+    except ValueError as e:
+        raise MakePartError("notch_walls_cut", f"notch_walls {mode}: notches can't be cut "
+                            f"({e})") from e
+    if slots:
+        flags.append(f"notch walls: {slots} slot(s) deeper than {SLOT_RATIO:g} widths kept "
+                     "as drawn (a tip or tongue slot, not a spar notch)")
+    part["flags"] = flags
+    part.setdefault("provenance", {})["notch_walls"] = {"mode": mode, "set_by": where,
+                                                        "changed": changed}
+    if changed:
+        most = max(abs(c["angle_deg"] - c["drawn_angle_deg"]) for c in changed)
+        flags.append(f"notch walls: {mode} ({where}), not as drawn: {len(changed)} notch(es) "
+                     f"turned up to {most:.1f} deg from the drawing")
+    else:
+        flags.append(f"notch walls: {mode} ({where}); the drawing already had them so")
+    return part
 
 
 def make_part(trace, plan, region_id, crop=None, index=None):
@@ -97,4 +199,4 @@ def make_part(trace, plan, region_id, crop=None, index=None):
             },
         }
     )
-    return part
+    return align_notches(part, plan)

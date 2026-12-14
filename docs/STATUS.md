@@ -176,6 +176,12 @@ plan's views, checked against each other and the views, rendered for the phone.
 
 ## Done (recent)
 
+- 2026-12-14: notch walls follow each notch's drawing (flush to its edge unless it shares a
+  spar axis); plan.yaml `notch_walls` (drawn / surface / spar-axis, plan-wide or per part)
+  forces them, recorded on the part; review page off-ink fixed for faint vector lines.
+  DECISIONS 2026-12-14. Left: 3D assembly check that flags ribs whose notches along one
+  spar disagree in direction (proposed by the owner's thread, not built).
+
 - 2026-12-14 Rib tracing errors from the owner's overlay review (DECISIONS 2026-12-14):
   vector T-junctions survive grid snapping, a part holding shading dots is flagged;
   spar notch walls follow the drawn walls (shared axis, or a long slot's own); prongs

@@ -242,14 +242,22 @@ def _match_reference(poly, refs):
 # --- Views ------------------------------------------------------------------------------
 
 
-def _off_ink(image, pts_px, mm_per_px):
+VECTOR_INK_STEP = 20  # on a vector render, ink is this much darker than the paper (assumed)
+
+
+def _off_ink(image, pts_px, mm_per_px, vector=False):
     """Distance from each point to the nearest ink, mm (0 on the drawn line), to within a
-    pixel. Ink: pixels darker than Otsu's threshold of the crop. The distance is taken to
-    the ink pixel's edge (its centre less half a pixel)."""
+    pixel. Ink: pixels darker than Otsu's threshold of the crop; on a vector render, any
+    pixel VECTOR_INK_STEP darker than the paper (its hairlines render faint, antialiased,
+    lighter than Otsu's threshold when dark labels share the crop). The distance is taken
+    to the ink pixel's edge (its centre less half a pixel)."""
     from skimage.filters import threshold_otsu
 
     gray = np.asarray(image.convert("L"), dtype=float)
-    ink = gray < threshold_otsu(gray)
+    if vector:
+        ink = gray < float(np.percentile(gray, 99)) - VECTOR_INK_STEP
+    else:
+        ink = gray < threshold_otsu(gray)
     dist = ndimage.distance_transform_edt(~ink)
     p = np.asarray(pts_px, dtype=float)
     d = ndimage.map_coordinates(dist, [p[:, 1] - 0.5, p[:, 0] - 0.5], order=1, mode="nearest")
@@ -288,7 +296,7 @@ def _part_view(part, plan, sheet, refs):
         match["outline_px"] = px(placed).tolist()
         source = "reference"
     else:
-        dev = _off_ink(image, outline_px, mm_per_px)
+        dev = _off_ink(image, outline_px, mm_per_px, vector=isinstance(sheet, _VectorSheet))
         source = "off-ink"
         if match:
             review_flags.append(f"no confident reference: {match['why']}")
