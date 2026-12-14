@@ -32,6 +32,7 @@ DASH_MM = 3.0  # loose ink shorter than this may be a dash, or a dashed corner (
 DASH_TURN_DEG = 20.0  # dashes of one line run the same way within this (assumed)
 MIN_SPECK_MM2 = 0.05  # ink blobs smaller than this are noise
 MIN_PART_MM2 = 20.0  # enclosed regions smaller than this are not parts (assumed)
+PRONG_K = 1.3  # attached ink this many times one line's thickness is merged lines (assumed)
 MIN_HOLE_MM = 2.0  # narrower paper regions are hatching gaps, not holes (assumed)
 NOTCH_BOX_MIN_MM = 0.8  # notch boxes (--notch-boxes): a cell this long or longer (assumed)
 NOTCH_BOX_MAX_MM = 15.0  # ... and no longer than this; larger cells are part body (assumed)
@@ -221,7 +222,9 @@ def trim_attached(region, ink, dist_out, width):
     The part's inside is its paper past the outline stroke (ink isn't used: next to a
     leader the stroke's own distance from outside is raised). Pieces of region more than
     a stroke width (+1.5 px) from the inside are dropped when they reach well past it.
-    Returns (trimmed region, dropped pixels)."""
+    Pieces whose ink is thicker than one line (PRONG_K) are kept: two lines merged where
+    the part is thinner than its line. Returns (trimmed region, dropped pixels, number of
+    such pieces kept)."""
     inside = region & ~ink & (dist_out > width + 1)
     # The inside grows from the widest paper across ink up to one stroke thick:
     # hatching and a hole's stroke are crossed; a letter's counter (the hole in O, B, 8)
@@ -239,15 +242,28 @@ def trim_attached(region, ink, dist_out, width):
             keep |= near
         inside = np.isin(labels, ids[keep])
     if not inside.any():
-        return region, np.zeros_like(region)
+        return region, np.zeros_like(region), 0
     d_in = ndimage.distance_transform_edt(~inside)
     beyond = region & (d_in > width + 1.5)
     # A convex corner's stroke reaches up to sqrt 2 x (width + 1) from the inside; only
     # pieces reaching further than that are attached lines.
     labels, _ = ndimage.label(beyond, structure=np.ones((3, 3)))
     attached = np.unique(labels[beyond & (d_in > 1.5 * (width + 1) + 1)])
-    trimmed = ndimage.binary_fill_holes(region & ~np.isin(labels, attached[attached > 0]))
-    return trimmed, region & ~trimmed
+    attached = attached[attached > 0]
+    # A prong: where a part is thinner than its line (two prongs either side of a slot),
+    # its two lines merge into solid ink thicker than one line. That ink is the part's
+    # material; a leader or a letter is one line thick. Kept, and reported.
+    d_ink = ndimage.distance_transform_edt(ink & region)
+    ridge = morphology.skeletonize(beyond)
+    one_line = width / 2 + 0.5  # the EDT's half width of one line (pixel-centre bias)
+    # The thick end counts (a prong tapers to one line at its tip): the 90th percentile
+    # of the piece's ridge, not its median.
+    prongs = [k for k in attached
+              if np.percentile(d_ink[ridge & (labels == k)] if (ridge & (labels == k)).any()
+                               else [0.0], 90) >= PRONG_K * one_line]
+    attached = np.setdiff1d(attached, prongs)
+    trimmed = ndimage.binary_fill_holes(region & ~np.isin(labels, attached))
+    return trimmed, region & ~trimmed, len(prongs)
 
 
 def _refined_distance(grey, region, ink, bridged, threshold, dropped=None):
@@ -387,7 +403,7 @@ def trace_sheet(image, dpi=300, notch_boxes=False):
         width = stroke_width_grey(grey, reg, dist_out, half)
         if width is None:
             width = 2 * (half - 0.5)
-        reg, dropped = trim_attached(reg, np.pad(ink[r0:r1, c0:c1], 1), dist_out, width)
+        reg, dropped, prongs = trim_attached(reg, np.pad(ink[r0:r1, c0:c1], 1), dist_out, width)
         dist_out = ndimage.distance_transform_edt(reg)
         crop = (slice(r0, r1), slice(c0, c1))
         fine = _refined_distance(
@@ -424,6 +440,10 @@ def trace_sheet(image, dpi=300, notch_boxes=False):
             if region[tuple((np.asarray(pair[0]) + np.asarray(pair[1])) // 2)]
         ]
         flags = []
+        if prongs:
+            flags.append(f"{prongs} prong(s) kept where two lines merge into ink thicker than "
+                         "one line (a part thinner than its line, e.g. beside a slot); check "
+                         "they are not a bold label or mark touching the outline")
         if rows.min() == 0 or cols.min() == 0 or rows.max() == labels.shape[0] - 1 or (
             cols.max() == labels.shape[1] - 1
         ):

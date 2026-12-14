@@ -6,6 +6,8 @@ loops lying wholly inside the box are parts, loops inside a part are its holes. 
 lines, arcs and cubics and searched for notches like a raster trace, so `bv make-part`
 takes either."""
 
+import math
+
 import numpy as np
 
 from balsa_vectorize import dxf_import as di
@@ -17,6 +19,7 @@ from balsa_vectorize.pdf import vector_paths
 TOL_MM = 0.02  # fit tolerance, part mm: CAD exports flatten curves within about this
 JOIN_MM = 0.05  # path ends closer than this join (page mm)
 MIN_SIZE_MM = 0.5  # a closed path smaller than this each way is a dot, not a part or hole
+SHADED_DOTS = 5  # faces: a part holding this many dots holds a shaded band (assumed)
 
 
 class VectorTraceError(Exception):
@@ -100,6 +103,22 @@ def _chained_parts(pieces, widths, box_mm, join_mm):
 GRID_MM = 0.01  # faces: path points are snapped to this grid (page mm) before noding
 
 
+def _normal_at(line, q):
+    """Unit normal of a LineString at its point q (the segment q lies on)."""
+    import shapely
+
+    d = line.project(q)
+    a = line.interpolate(max(d - 1e-3, 0.0))
+    b = line.interpolate(min(d + 1e-3, line.length))
+    tx, ty = b.x - a.x, b.y - a.y
+    n = math.hypot(tx, ty)
+    if n == 0:
+        c = shapely.get_coordinates(line)
+        tx, ty = c[-1] - c[0]
+        n = math.hypot(tx, ty) or 1.0
+    return -ty / n, tx / n
+
+
 def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=0.0):
     """Parts as the faces of the noded path network: lines crossing a part, T-junctions and
     duplicate strokes split it into faces instead of breaking the chaining. Faces that are a
@@ -108,7 +127,7 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
     from shapely.geometry import LineString, MultiLineString, Polygon
     from shapely.ops import polygonize, unary_union
 
-    lines, n_dots = [], 0
+    lines, n_dots, dot_points = [], 0, []
     for start, segs, closed, _, _ in pieces:
         pts, p0 = [tuple(start)], tuple(start)
         for sg in segs:
@@ -122,6 +141,7 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
         x0, y0, x1, y1 = ln.bounds
         if closed and max(x1 - x0, y1 - y0) < MIN_SIZE_MM:
             n_dots += 1  # a dot (stipple shading): not a part, and no target for a gap below
+            dot_points.append(ln.centroid)
             continue
         lines.append(ln)
     # Close small gaps: a line end within join_mm of another line gets a short connector
@@ -139,12 +159,18 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
                 if 0 < d <= join_mm and (best is None or d < best[0]):
                     best = (d, other)
             if best is not None:
-                # Run the connector a little past the line it meets: a T-junction landing
-                # between grid points would otherwise miss the snapped line by a hair.
+                # The connector runs to the foot on the line it meets, and a tick there
+                # crosses that line square, 2 grid steps each way, through the foot (a vertex both
+                # share, so they stay joined when snapped): snapped to the grid, a
+                # T-junction landing between grid points would otherwise miss the line by
+                # a hair. The tick's direction is the line's own, not end -> foot: an end a
+                # millionth of a mm off the line makes that direction rounding noise.
                 q = best[1].interpolate(best[1].project(end))
-                ux, uy = (q.x - end.x) / best[0], (q.y - end.y) / best[0]
-                over = (q.x + ux * 2 * GRID_MM, q.y + uy * 2 * GRID_MM)
-                bridges.append(LineString([end, over]))
+                ux, uy = _normal_at(best[1], q)
+                g = 2 * GRID_MM
+                bridges.append(LineString([end, q]))
+                bridges.append(LineString([(q.x - ux * g, q.y - uy * g), (q.x, q.y),
+                                           (q.x + ux * g, q.y + uy * g)]))
     net = unary_union(shapely.set_precision(MultiLineString(lines + bridges), GRID_MM))
     faces = [f for f in polygonize(net) if f.area > 0]
     x0, y0, x1, y1 = box_mm
@@ -162,15 +188,17 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
     merged = 0
     if merge and outers:
         outers, merged = _merge_faces(outers, notch_max)
-    parts = []
+    parts, shaded = [], []
+    dot_points += [d.centroid for d in dots]
     for f in sorted(outers, key=lambda f: -f.area):
+        shaded.append(sum(f.contains(d) for d in dot_points))
         outer = list(f.exterior.coords)[:-1]
         holes = [list(r.coords)[:-1] for r in f.interiors
                  if max(Polygon(r).bounds[2] - Polygon(r).bounds[0],
                         Polygon(r).bounds[3] - Polygon(r).bounds[1]) >= MIN_SIZE_MM]
         parts.append((outer, holes, stroke))
     info = {"faces": len(outers), "dots": len(dots) + n_dots, "open_paths": None,
-            "faces_merged": merged}
+            "faces_merged": merged, "dots_inside": shaded}
     return parts, info
 
 
@@ -248,10 +276,16 @@ def trace_vector(pdf, page, box_mm, scale=1.0, plan=None, tol=TOL_MM, join_mm=JO
         return np.asarray(pts, dtype=float) @ t[:, :2].T + t[:, 2]
 
     outlines = []
-    for page_pts, hole_pts, stroke in parts:
+    shaded = info.get("dots_inside") or [0] * len(parts)
+    for (page_pts, hole_pts, stroke), n_dots in zip(parts, shaded, strict=True):
         stroke *= scale
         outline = fit_outline(to_mm(page_pts), tol=tol, stroke_mm=stroke or None)
         flags = []
+        if n_dots >= SHADED_DOTS:
+            flags.append(
+                f"{n_dots} shading dots inside the part: a shaded band (sheeting, a section) "
+                "may have merged into it through a gap in its line. Check the outline"
+            )
         holes = []
         for hp in hole_pts:
             hole_mm = to_mm(hp)

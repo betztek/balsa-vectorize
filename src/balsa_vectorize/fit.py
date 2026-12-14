@@ -17,7 +17,7 @@
 import math
 
 import numpy as np
-from scipy import optimize
+from scipy import ndimage, optimize
 
 STEP_MM = 0.05
 WINDOW_MM = 0.6
@@ -32,6 +32,8 @@ UNTRUSTED_MM = 1.0  # outline this close to a bridged break is ignored
 LEAD_SEARCH_MM = 4.0  # how far to look for trusted outline to place a corner
 DENT_MM = 1.5  # longest stretch allowed out of tolerance (a bridged break)
 DENT_SHARE = 0.2
+BIAS_SHARE = 0.6  # a segment may stray this share of the tolerance on average (assumed)
+BIAS_WINDOW_MM = 3.0
 MAX_DEV_MM = 1.0
 MAX_DEPTH = 8
 MIN_LINE_MM = 2.0  # shortest line, inside a smooth span, worth its own segment
@@ -182,9 +184,22 @@ def _place_corners(p, step, idx, trust, stroke=None, slack=TOL_MM):
 
 def _accept(res, tol=TOL_MM, step=STEP_MM):
     """Within TOL_MM everywhere except short runs (bridged-break dents): each run at most
-    DENT_MM long, all together under DENT_SHARE of the points, none beyond MAX_DEV_MM."""
+    DENT_MM long, all together under DENT_SHARE of the points, none beyond MAX_DEV_MM.
+    `res` is signed (side of the segment). And no sag: over any BIAS_WINDOW_MM, the
+    running median of the signed residuals stays within BIAS_SHARE of the tolerance (and
+    at least TOL_MM). An auto tolerance is 3 x the wobble's RMS; slow wobble peaks at
+    about 1.4 x RMS, so it passes, while a segment off the line's shape by more (a line
+    laid over a shallow curve) doesn't. A median, so a dent shorter than half the window
+    doesn't count."""
     if len(res) == 0:
         return True
+    signed = np.asarray(res, dtype=float)
+    res = np.abs(signed)
+    win = round(BIAS_WINDOW_MM / step)
+    if len(signed) > win and np.isfinite(signed).all():
+        run = ndimage.median_filter(signed, size=win, mode="nearest")[win // 2: -(win // 2)]
+        if np.abs(run).max() > max(BIAS_SHARE * tol, TOL_MM):
+            return False
     bad = res > tol
     if not bad.any():
         return True
@@ -202,7 +217,8 @@ def _line_residuals(p0, p1, data):
         return np.hypot(*(data - p0).T)
     u = d / length
     t = np.clip((data - p0) @ u, 0, length)
-    return np.hypot(*(data - (p0 + t[:, None] * u)).T)
+    side = np.where(_cross(u, (data - p0).T) < 0, -1.0, 1.0)
+    return side * np.hypot(*(data - (p0 + t[:, None] * u)).T)
 
 
 def _cross(a, b):
@@ -219,12 +235,12 @@ def _fit_arc(p0, p1, data):
         return None
     nrm = np.array([-chord[1], chord[0]]) / (2 * half)
 
-    def residuals(t):
+    def residuals(t):  # signed: outside the circle positive
         c = m + t * nrm
-        return np.abs(np.hypot(*(data - c).T) - np.hypot(*(p0 - c)))
+        return np.hypot(*(data - c).T) - np.hypot(*(p0 - c))
 
     def cost(t):
-        r = residuals(t)
+        r = np.abs(residuals(t))
         return float(np.sum(np.minimum(r, 5 * TOL_MM) ** 2))
 
     mid = data[len(data) // 2]
@@ -305,7 +321,10 @@ def _fit_cubic(p0, p1, data, t0, t1):
         d1, d2 = _bezier_d(ctrl, u), _bezier_dd(ctrl, u)
         den = (d1 * d1).sum(axis=1) + (diff * d2).sum(axis=1)
         u = np.clip(u - np.where(np.abs(den) > 1e-12, (diff * d1).sum(axis=1) / den, 0.0), 0, 1)
-    res = np.hypot(*(_bezier(ctrl, u) - pts).T)[1:-1]
+    off = pts - _bezier(ctrl, u)
+    tan = _bezier_d(ctrl, u)
+    side = np.where(tan[:, 0] * off[:, 1] - tan[:, 1] * off[:, 0] < 0, -1.0, 1.0)
+    res = (side * np.hypot(*off.T))[1:-1]  # signed: left of the curve positive
     return ctrl, res
 
 
@@ -315,7 +334,7 @@ def _fit_cubics(p0, p1, data, t0, t1, tol, depth=0):
         return [
             {"type": "cubic", "c1": ctrl[1].tolist(), "c2": ctrl[2].tolist(), "to": p1.tolist()}
         ]
-    k = int(np.argmax(res))
+    k = int(np.argmax(np.abs(res)))
     k = min(max(k, 3), len(data) - 4)
     split = data[k]
     tc = data[k + 1] - data[k - 1]
@@ -344,7 +363,7 @@ def _fits(kind, pts, i, j, tol):
     if circle is None or circle[1] > MAX_ARC_RADIUS_MM:
         return False
     c, r = circle
-    return _accept(np.abs(np.hypot(*(pts[i + 1 : j] - c).T) - r), tol)
+    return _accept(np.hypot(*(pts[i + 1 : j] - c).T) - r, tol)
 
 
 def _longest(kind, pts, i, tol, min_pts):
