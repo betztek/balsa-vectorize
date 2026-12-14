@@ -44,6 +44,9 @@ def notch_geometry(part, plan):
         p0, _ = edge_ends(part["outline"], n["edge"])
         seg = part["outline"]["segments"][n["edge"]]
         centre, _, inward = edge_frame(p0, seg, n["position_mm"])
+        a = math.radians(n.get("angle_deg", 0.0))
+        inward = (math.cos(a) * inward[0] - math.sin(a) * inward[1],
+                  math.sin(a) * inward[0] + math.cos(a) * inward[1])
         out.append(
             {
                 "centre": list(centre),
@@ -59,7 +62,8 @@ def outline_polyline(part, plan):
     """The part's outline with its notches cut, flattened to a closed polyline in mm."""
     o = part["outline"]
     cuts = [
-        (n["edge"], n["position_mm"], n["depth_mm"], notch_width(n, plan)) for n in notches(part)
+        (n["edge"], n["position_mm"], n["depth_mm"], notch_width(n, plan), n.get("angle_deg", 0.0))
+        for n in notches(part)
     ]
     return flatten(o["start"], cut_notches(o["start"], o["segments"], cuts))
 

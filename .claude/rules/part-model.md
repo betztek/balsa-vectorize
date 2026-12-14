@@ -116,6 +116,13 @@ its leading edge on the left that is the rib rule; other ribs are not yet turned
 - `depth_mm`: normal to the edge, into the part. On an arc the notch is a rectangle square
   to the edge at its centre (walls parallel to the radius there, not radial); its mouth
   corners sit where the walls meet the arc. `docs/DECISIONS.md`, 2026-12-13.
+- `angle_deg` (optional, default 0): how far the walls turn from the edge's inward normal
+  at the notch centre, counterclockwise positive (y up). The walls stay parallel and the
+  floor square to them; the width is measured square to the walls, and `depth_mm` runs
+  along the walls from the edge at `position_mm` to the floor. Under 80 deg either way.
+  Only mouths are checked for overlap, not turned walls. A former's longeron
+  notches run along the fuselage, not square to the former's edge (Guillow's half
+  formers). `docs/DECISIONS.md`, 2026-12-14.
 - `across` (optional): which side of the mated strip crosses the notch, `thickness`
   (default, a spar on edge) or `width` (a spar laid flat). `docs/DECISIONS.md`, 2026-12-12.
 - Width = that side of the mated material (`measured_*` when set, else nominal) + fit.

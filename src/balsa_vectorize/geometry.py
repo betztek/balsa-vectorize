@@ -124,17 +124,24 @@ def _arc_to(p0, end, seg):
     return {"type": "arc", "to": list(end), "radius": r, "ccw": seg["ccw"], "large": abs(sweep) > math.pi}
 
 
+def _turn(v, deg):
+    a = math.radians(deg)
+    return (math.cos(a) * v[0] - math.sin(a) * v[1], math.sin(a) * v[0] + math.cos(a) * v[1])
+
+
 def cut_notches(start, segments, notches):
-    """Segments with notches cut in. Each notch is (edge index, position_mm, depth_mm, width_mm).
+    """Segments with notches cut in. Each notch is (edge index, position_mm, depth_mm,
+    width_mm[, angle_deg]).
 
     Notches sit on line or arc edges (part-model.md); the inside is left of travel (CCW).
     The cut is a rectangle square to the edge at the notch's centre: walls along the
-    inward normal there, floor `depth` in from the edge's centre point. On an arc the
-    mouth corners are where the walls meet the arc.
+    inward normal there, floor `depth` in from the edge's centre point; with angle_deg the
+    walls turn that far counterclockwise from the normal. The mouth corners are where the
+    walls meet the edge.
     """
     by_edge = {}
-    for edge, pos, depth, width in notches:
-        by_edge.setdefault(edge, []).append((pos, depth, width))
+    for edge, pos, depth, width, *angle in notches:
+        by_edge.setdefault(edge, []).append((pos, depth, width, angle[0] if angle else 0.0))
     out = []
     p0 = tuple(start)
     for i, seg in enumerate(segments):
@@ -148,9 +155,17 @@ def cut_notches(start, segments, notches):
         here = p0
         spill_end = False
         edge_notches = sorted(by_edge[i])
-        for k, (pos, depth, width) in enumerate(edge_notches):
-            a, b = pos - width / 2, pos + width / 2
+        for k, (pos, depth, width, angle) in enumerate(edge_notches):
             m, t, n = edge_frame(p0, seg, pos)
+            if abs(angle) >= 80.0:
+                raise ValueError(f"notch at {pos} mm on edge {i}: walls turned {angle} deg, "
+                                 "under 80 either way")
+            if angle:
+                t, n = _turn(t, angle), _turn(n, angle)
+            # Along a line edge the mouth spans width / cos(angle); near enough on an arc
+            # for the overlap and spill checks.
+            half = width / 2 / math.cos(math.radians(angle))
+            a, b = pos - half, pos + half
             spill_a = a < 0 and k == 0
             spill_b = b > length and k == len(edge_notches) - 1
             if a < last and not spill_a or b > length and not spill_b:
@@ -172,7 +187,7 @@ def cut_notches(start, segments, notches):
                     else _arc_to(prev_start, ma, prev)
                 )
             elif seg["type"] == "line":
-                ma = edge_frame(p0, seg, a)[0]
+                ma = _wall_meets_line(m, t, n, -width / 2, p0, end)
             else:
                 ma = _wall_meets_arc(p0, seg, m, t, n, -width / 2)
             if spill_b:
@@ -184,7 +199,7 @@ def cut_notches(start, segments, notches):
                     raise ValueError(f"notch at {pos} mm on edge {i} runs off the edge")
                 spill_end = True
             elif seg["type"] == "line":
-                mb = edge_frame(p0, seg, b)[0]
+                mb = _wall_meets_line(m, t, n, width / 2, p0, end)
             else:
                 mb = _wall_meets_arc(p0, seg, m, t, n, width / 2)
             fa = (m[0] - t[0] * width / 2 + n[0] * depth, m[1] - t[1] * width / 2 + n[1] * depth)

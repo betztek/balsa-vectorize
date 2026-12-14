@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-13
+Updated: 2026-12-14
 
 ## Now
 
@@ -20,12 +20,10 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    boxes' meaning is settled: notches to cut, or spar positions only.
 3. Lines across a part: done for RF4 W1/W2 (2026-12-14). `--faces` no longer joins line
    ends onto stipple dots, and connectors overshoot grid snapping.
-4. Notch boxes drawn inside the outline (Guillow's kit style, Mosquito formers and ribs):
-   the outline runs on across the notch mouth, and a box behind it marks the notch, with
-   a dashed box outside for the spar. The tracer keeps the outline and drops the box (it
-   touches the outline, so it is no hole). Needs: inner boxes that touch the outline,
-   with a material's width, cut as notches. (The 2026-12-13 note blamed curved edges:
-   wrong. The detector handles a mouth on a curve by fitting an arc across it.)
+4. Guillow's-style notches on scans: done 2026-12-14 (`--notch-boxes`, `--notch-shape`,
+   notch `angle_deg`). Left: a notch whose mouth spans a real corner (a line meeting an
+   arc at an angle) is dropped with a flag; drawn widths on the Mosquito scan run 0.15 to
+   0.25 mm over the strip, so they keep `mates: null` for a person to pick.
 5. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
@@ -137,6 +135,9 @@ After the Phase 1 gate (physical):
   of 1.4. Not worth it while scans like this come with a redraw; check such slots by eye.
 
 ## Done (recent)
+
+- 2026-12-14 `bv trace --notch-boxes`, `--notch-shape`; notch `angle_deg` (walls turned
+  from square, part model, render, export).
 
 - 2026-12-14 `--faces`: line ends close onto lines, not stipple dots; RF4 W1/W2 traced.
 
