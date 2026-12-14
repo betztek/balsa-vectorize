@@ -143,15 +143,17 @@ def _similarity(a, b, scale):
     return k, rot, cb - k * rot @ ca
 
 
-def register(points, reference, scale=False, iterations=80, allow_mirror=True):
+def register(points, reference, scale=False, iterations=80, allow_mirror=True,
+             sample_mm=SAMPLE_MM):
     """Align a traced outline in an unknown pose to a reference outline (both closed
     polylines, mm) by iterative closest points (to the reference's segments) from 24 start angles, mirrored and not.
     With scale, a uniform scale is fitted after the rigid fit converges (it is unstable
     from a cold start). Returns {"points", "matrix" (2x3, points -> reference frame),
     "mirror", "scale"}. allow_mirror=False keeps the handedness (e.g. to measure a
-    part's asymmetry against its own mirror image)."""
-    src = resample(np.asarray(points, dtype=float), 4 * SAMPLE_MM)
-    ref = resample(np.asarray(reference, dtype=float), SAMPLE_MM)
+    part's asymmetry against its own mirror image). sample_mm: reference sample spacing
+    (the traced outline is sampled 4 times coarser); larger is faster and coarser."""
+    src = resample(np.asarray(points, dtype=float), 4 * sample_mm)
+    ref = resample(np.asarray(reference, dtype=float), sample_mm)
     tree = spatial.cKDTree(ref)
     nxt, prv = np.roll(ref, -1, axis=0), np.roll(ref, 1, axis=0)
 

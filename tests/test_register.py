@@ -54,3 +54,13 @@ def test_mirror_can_be_ruled_out():
     kept = register(mirrored, ref, allow_mirror=False)
     assert kept["mirror"] is False
     assert contour_error(kept["points"], ref)["max_mm"] > 1.0
+
+
+def test_coarse_sampling_still_finds_the_pose():
+    """sample_mm=0.5 (ten times coarser, for screening many candidates): the pose is
+    still recovered to well under a tenth of a millimetre."""
+    ref = np.asarray(outline_polyline(rib_r1(), PLAN))
+    moved = pose(ref, 123, [-50.0, 20.0], mirror=True)
+    r = register(moved, ref, sample_mm=0.5)
+    assert r["mirror"] is True
+    assert contour_error(r["points"], ref)["max_mm"] < 0.05

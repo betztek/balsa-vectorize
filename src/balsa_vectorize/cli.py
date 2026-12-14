@@ -242,6 +242,17 @@ def build_parser():
         action="store_true",
         help="drop outermost rectangles that hold parts (parts-sheet edges)",
     )
+    rp = sub.add_parser(
+        "review-page", help="self-contained HTML page: each part over its plan (REVIEW-PAGE.md)"
+    )
+    rp.add_argument("plan", help="plan.yaml")
+    rp.add_argument("--out", required=True, help="directory for <plan id>.html and index.html")
+    rp.add_argument("--parts", help="part files directory (default: the plan's parts/)")
+    rp.add_argument(
+        "--reference",
+        action="append",
+        help="reference part directory, repeatable (default: each folder in the plan's reference/)",
+    )
     return parser
 
 
@@ -379,6 +390,17 @@ def _import_dxf(args):
     report["labels"] = {p["id"]: p["label"] for p in result["parts"] if p["label"]}
     report["out"] = str(out)
     _emit(report)
+
+
+def _review_page(args):
+    from balsa_vectorize.review import ReviewError, build_page
+
+    try:
+        _emit(build_page(args.plan, args.out, args.parts, args.reference))
+    except (ReviewError, FileNotFoundError) as e:
+        _emit({"error": {"code": "review_failed", "message": str(e)}})
+        return 1
+    return 0
 
 
 def _compare(args):
@@ -679,6 +701,8 @@ def main(argv=None):
         return _assemble(args)
     if args.command == "import-dxf":
         return _import_dxf(args)
+    if args.command == "review-page":
+        return _review_page(args)
     if args.command == "trace-vector":
         return _trace_vector(args)
     if args.command == "make-part":
