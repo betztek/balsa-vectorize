@@ -20,6 +20,8 @@
 Corners come out rounded by about half the stroke width; segment fitting restores them.
 """
 
+import math
+
 import numpy as np
 from scipy import ndimage, spatial
 from skimage import draw, filters, measure, morphology
@@ -439,19 +441,143 @@ def trace_sheet(image, dpi=300, notch_boxes=False):
     return out
 
 
-def trace_cells(image, dpi=300, border=False):
+EXTEND_LEAD_MM = 1.5  # a line end's direction: from its skeleton this far back (assumed)
+
+
+def _line_ends(skel, lead_px):
+    """[(end point (row, col), unit direction out of the line)] for skeleton ends whose
+    branch runs at least lead_px without a junction (shorter ones are spurs at corners
+    and blobs); the direction is the line fitted to the branch, up to 3 x lead_px of it."""
+    rows, cols = skel.shape
+    count = ndimage.convolve(skel.astype(int), np.ones((3, 3), int), mode="constant") - 1
+    out = []
+    for r, c in np.argwhere(skel & (count == 1)):
+        path, prev, cur = [(r, c)], None, (r, c)
+        while len(path) <= 3 * lead_px:
+            nxt = [(cur[0] + i, cur[1] + j) for i in (-1, 0, 1) for j in (-1, 0, 1)
+                   if (i or j) and 0 <= cur[0] + i < rows and 0 <= cur[1] + j < cols
+                   and skel[cur[0] + i, cur[1] + j] and (cur[0] + i, cur[1] + j) != prev
+                   and (cur[0] + i, cur[1] + j) not in path[-3:]]
+            if len(nxt) != 1:
+                break
+            prev, cur = cur, nxt[0]
+            path.append(cur)
+        if len(path) <= lead_px:
+            continue
+        pts = np.array(path, float)
+        d = np.linalg.svd(pts - pts.mean(axis=0))[2][0]  # the branch's line, up to 3 leads
+        if d @ (pts[0] - pts[-1]) < 0:
+            d = -d
+        out.append((pts[0], d))
+    return out
+
+
+def extend_ends(ink, reach_px, lead_px, edge=True):
+    """Ink with line ends that stop short drawn on, at the line's width, along their
+    direction: two ends whose continuations meet within reach_px (a corner left open, or
+    a straight line broken) are drawn to their meeting point; else an end whose
+    continuation meets other ink, or (with edge) the image edge, within reach_px is drawn
+    to it. Returns (ink, mask of the drawn-on ink (not 1-2 px breaks closed),
+    number of ends extended)."""
+    rows, cols = ink.shape
+    # Hairline breaks first (a scan dropout 1-2 px wide): pinholes beside one fork the
+    # skeleton, so neither bridge_gaps nor the line ends below find an end there.
+    closed = ndimage.binary_closing(ink, structure=np.ones((3, 3)), border_value=0)
+    hair = closed & ~ink
+    ink = ink | hair
+    skel = morphology.skeletonize(ink)
+    d_ink = ndimage.distance_transform_edt(ink)
+    half = float(np.median(d_ink[skel])) if skel.any() else 1.0
+    # A ragged scanned line skeletonizes into spurs all along it; smooth the ink first.
+    size = 2 * max(1, round(0.7 * half)) + 1
+    ends = _line_ends(morphology.skeletonize(ndimage.median_filter(ink, size=size)), lead_px)
+    targets = {}
+    pairs = []
+    for a in range(len(ends)):
+        for b in range(a + 1, len(ends)):
+            (p, u), (q, v) = ends[a], ends[b]
+            if np.hypot(*(q - p)) > 2 * reach_px:
+                continue
+            m = np.array([u, -v]).T
+            if abs(np.linalg.det(m)) < math.sin(math.radians(30)):
+                # Near parallel: a broken straight line, if the ends face each other.
+                gap = q - p
+                facing = u @ v < -0.95 and gap @ u > 0 and gap @ v < 0
+                if facing and np.hypot(*gap) <= reach_px and abs(_cross2(u, gap)) <= half + 1:
+                    pairs.append((float(np.hypot(*gap)), a, b, (p + q) / 2))
+                continue
+            t1, t2 = np.linalg.solve(m, q - p)
+            if 0 < t1 <= reach_px and 0 < t2 <= reach_px:
+                pairs.append((max(t1, t2), a, b, p + u * t1))
+    for _, a, b, x in sorted(pairs, key=lambda e: e[0]):
+        if a not in targets and b not in targets:
+            targets[a] = targets[b] = x
+    rays = {}
+    for k, (p, u) in enumerate(ends):
+        if k in targets:
+            continue
+        for t in np.arange(half + 2.0, reach_px + 1.0, 0.5):
+            x = p + u * t
+            i, j = round(float(x[0])), round(float(x[1]))
+            if not (0 <= i < rows and 0 <= j < cols):
+                if edge:
+                    rays[k] = (1, p + u * (t + 1.0))
+                break
+            if ink[i, j]:
+                rays[k] = (0, x)
+                break
+    # An end that another end's extension runs past is already at its corner (that line
+    # stopped short, this one didn't): drawing it on too would leave a spur. Rays that meet
+    # ink go first, shortest first; rays to the image edge after them.
+    rank = {k: (e, float(np.hypot(*(x - ends[k][0])))) for k, (e, x) in rays.items()}
+    rays = {k: x for k, (_, x) in rays.items()}
+    for k in sorted(rays, key=rank.get):
+        p = ends[k][0]
+        if all(_seg_dist(p, ends[j][0], x) > 2 * half + 2 for j, x in targets.items()):
+            targets[k] = rays[k]
+    added = np.zeros_like(ink)
+    for k, x in targets.items():
+        p = ends[k][0]
+        steps = int(np.ceil(np.hypot(*(x - p)) * 2)) + 1
+        for t in np.linspace(0.0, 1.0, steps):
+            i, j = (p + (x - p) * t).round().astype(int)
+            if 0 <= i < rows and 0 <= j < cols:
+                added[i, j] = True
+    added = ndimage.binary_dilation(added, structure=morphology.disk(max(1, round(half))))
+    added &= ~ink  # the hairline closing is in ink already: bridged, like bridge_gaps
+    return ink | added, added, len(targets)
+
+
+def _seg_dist(p, a, b):
+    """Distance from point p to segment a-b."""
+    ab = b - a
+    t = float(np.clip((p - a) @ ab / max(float(ab @ ab), 1e-12), 0.0, 1.0))
+    return float(np.hypot(*(p - a - ab * t)))
+
+
+def _cross2(a, b):
+    return float(a[0] * b[1] - a[1] * b[0])
+
+
+def trace_cells(image, dpi=300, border=False, extend_mm=0.0):
     """Parts as paper cells: each region of paper enclosed by ink is traced on its own,
     by the stroke around it. For sheets where parts share lines, or where the sheet's
     edge is a part's edge (printwood: with border=True, cells touching the image edge are
     closed along it and flagged). Every cell is returned, scrap between parts included,
     with `inside_of`: the cell that surrounds it across one stroke, if only one does (a
     hole's paper is inside its part's; a part's is inside the scrap's). Which cells are
-    parts, holes or scrap is the caller's decision.
+    parts, holes or scrap is the caller's decision. With extend_mm, line ends that stop
+    short (of a corner, another line or the image edge) are first drawn on (extend_ends:
+    kit printwood leaves corners open); cells beside an extension are flagged.
     [{"cell", "outline_px", "stroke_px", "inside_of", "flags"}], sheet px."""
     grey = np.asarray(image, dtype=float)
     raw, threshold = ink_mask(grey, dpi)
     ink, _ = bridge_gaps(raw, dpi)
     px_per_mm = dpi / MM_PER_IN
+    extended = np.zeros_like(ink)
+    if extend_mm > 0:
+        ink, extended, _ = extend_ends(ink, extend_mm * px_per_mm,
+                                       max(3, round(EXTEND_LEAD_MM * px_per_mm)), edge=border)
     labels, n = ndimage.label(~ink)
     rows, cols = labels.shape
     edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])))
@@ -478,6 +604,7 @@ def trace_cells(image, dpi=300, border=False):
             "labels": np.pad(labels[win], pad),
             "ink": np.pad(ink[win], pad),
             "bridged": np.pad(ink[win] & ~raw[win], pad),
+            "extended": np.pad(extended[win], pad),
             "beyond": np.pad(np.zeros(labels[win].shape, bool), pad, constant_values=True),
         }
         cells.append((i, touches, r0, c0, crop))
@@ -513,6 +640,11 @@ def trace_cells(image, dpi=300, border=False):
                 "closed by the sheet border: an edge runs along the image edge; its position "
                 "comes from the scan's crop, not from the drawing"
             )
+        if (across & crop["extended"]).any():
+            flags.append(
+                "line ends extended: drawn lines stop short of a corner, a line or the image "
+                "edge; the extended stretch is straight on from the line's end, not drawn"
+            )
         out.append(
             {
                 "cell": int(i),
@@ -520,6 +652,7 @@ def trace_cells(image, dpi=300, border=False):
                 "outline_px": _to_sheet(loop, r0 + 1, c0 + 1, z).tolist(),
                 "stroke_px": width,
                 "around": around,
+                "touches": touches,
                 "flags": flags,
             }
         )
@@ -527,7 +660,7 @@ def trace_cells(image, dpi=300, border=False):
     for o in out:
         around = o.pop("around")
         o["inside_of"] = None
-        if not o["flags"] and len(around) == 1:
+        if not o.pop("touches") and len(around) == 1:
             (j,) = around
             if j in loops and measure.points_in_poly(loops[o["cell"]][:1], loops[j])[0]:
                 o["inside_of"] = int(j)

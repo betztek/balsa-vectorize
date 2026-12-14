@@ -107,3 +107,15 @@ def test_traced_old_print_notches_match_truth(tmp_path, seed):
             assert pair["centre_mm"] <= 0.25, (truth["id"], pair)
             assert pair["width_error_mm"] == pytest.approx(0.0), (truth["id"], pair)
             assert abs(pair["depth_error_mm"]) <= 0.25, (truth["id"], pair)
+
+
+def test_a_plan_without_materials_gives_unmatched_notches():
+    """Mr Mulligan's plan.yaml has no materials yet: notches come back with their
+    measured width and mates null, as for a width that matches no material."""
+    truth = rib_r1()
+    fitted = fit_outline(outline_polyline(truth, PLAN), tol=0.01)
+    found = detect_notches(fitted, {})
+    assert len(found["notches"]) == 2
+    for n in found["notches"]:
+        assert n["mates"] is None
+        assert n["measured_width_mm"] == pytest.approx(3.175, abs=0.02)

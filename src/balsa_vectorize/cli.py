@@ -120,6 +120,13 @@ def build_parser():
         action="store_true",
         help="with cells: the image edge closes parts (printwood); flagged",
     )
+    tr.add_argument(
+        "--extend-mm",
+        type=float,
+        default=0.0,
+        help="with --cells: line ends that stop short are drawn on, straight, up to this "
+        "many mm: to a corner, another line or (with --border) the image edge; flagged",
+    )
     cmp = sub.add_parser("compare", help="contour error and notch check: traced part vs truth")
     cmp.add_argument("--plan", required=True, help="plan.yaml (materials and fit)")
     cmp.add_argument("--truth", required=True, help="ground-truth part file")
@@ -413,11 +420,15 @@ def _trace(args):
         _emit({"error": {"code": "no_dpi", "message": "image states no dpi; pass --dpi"}})
         return 2
     dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
+    if args.extend_mm < 0 or (args.extend_mm and (args.fill or not (args.cells or args.border))):
+        msg = "--extend-mm takes a length of 0 or more, and works only with --cells or --border"
+        _emit({"error": {"code": "bad_extend", "message": msg}})
+        return 2
     grey = ink_image(np.asarray(image.convert("RGB")), args.ink, args.thicken)
     if args.fill:
         outlines = trace_fill(grey, dpi=dpi)
     elif args.cells or args.border:
-        outlines = trace_cells(grey, dpi=dpi, border=args.border)
+        outlines = trace_cells(grey, dpi=dpi, border=args.border, extend_mm=args.extend_mm)
     else:
         outlines = trace_sheet(grey, dpi=dpi, notch_boxes=args.notch_boxes)
     if args.fit:

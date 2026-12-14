@@ -63,7 +63,7 @@ def _match(width, plan):
     or None. On a tie (3/32" sheet and 3/32" sq. strip) a strip wins: notches hold spars
     and stringers. The other tied ids are returned so the caller can flag them."""
     found = []
-    for m in plan["materials"]:
+    for m in plan.get("materials") or []:  # a plan may not list its stock yet
         fit = fit_for(m["id"], plan)["fit_mm"]
         options = [("thickness", m.get("measured_thickness_mm") or m["nominal_thickness_mm"])]
         if m.get("width_mm"):
