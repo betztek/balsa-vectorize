@@ -115,8 +115,23 @@ After the Phase 1 gate (physical):
 - [ ] Printable marker sheets (AprilTag 36h11) and ChArUco target (PDF); lens calibration;
       board survey; rig build (`docs/DESIGN.md` → Capture).
 
-- Later: nesting (Deepnest/SVGnest, rotation 0/180° for grain), 3D assembly + checks
-  (build123d → glTF → three.js), rescaling to real stock sizes, airfoil tools, foam plans.
+3D assembly track (design `docs/ASSEMBLY.md`, 2026-12-14; owner's order puts it after
+nesting): parts and strips placed in 3D from the plan's views, checked against each other
+and the views, rendered for the phone.
+
+- [x] Design: frame, placement from views, assembly.yaml schema (part-model.md), checks,
+      render pipeline (2026-12-14).
+- [ ] A1: synthetic airframe generator, wing panel first: parts, true assembly.yaml, top,
+      side and front view sheets.
+- [ ] A2: `bv assemble`: solids (manifold3d) and checks (seat, orphans, interference,
+      counts, symmetry, spar line) on the true assembly.
+- [ ] A3: placement from views: `bv fit-view`, `bv view-stations`, `bv view-path`,
+      `bv fit-member`, projected-view check. Synthetic wing, then fuselage.
+- [ ] A4: render: `.glb` (trimesh), review PNGs and overlays, three.js viewer.
+- [ ] A5: first real plan (private repo), wing first.
+
+- Later: nesting (Deepnest/SVGnest, rotation 0/180° for grain), rescaling to real stock
+  sizes, airfoil tools, foam plans.
 
 ## Blocked
 
@@ -144,6 +159,8 @@ After the Phase 1 gate (physical):
   of 1.4. Not worth it while scans like this come with a redraw; check such slots by eye.
 
 ## Done (recent)
+
+- 2026-12-14 3D assembly design (`docs/ASSEMBLY.md`), assembly.yaml schema proposed.
 
 - 2026-12-14 `bv trace --notch-boxes`, `--notch-shape`; notch `angle_deg` (walls turned
   from square, part model, render, export).

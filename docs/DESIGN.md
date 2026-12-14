@@ -118,10 +118,12 @@ mis-scaled too.
 
 Cheap checks in code first: the spar line passes through every rib notch; rib heights match
 the side view; mirrored pairs match; part count matches the plan; no feature smaller than the
-kerf. Then overlays of traced vectors on the scan with a diff in mm. Later, build123d
-(Python CAD on OpenCascade) extrudes and places parts, exports glTF, and a three.js viewer
-shows it; the agent screenshots it headless and the owner views it on a phone. The viewer is
-generic and lives here; models load locally, so no plan geometry goes on a public URL.
+kerf. Then overlays of traced vectors on the scan with a diff in mm. Later, a 3D
+assembly places parts and strips from the plan's views, checks seats and interference, and
+exports glTF for a three.js viewer; the agent screenshots it headless and the owner views it
+on a phone. The viewer is generic and lives here; models load locally, so no plan geometry
+goes on a public URL. Design: `docs/ASSEMBLY.md` (manifold3d replaced build123d,
+`docs/DECISIONS.md` 2026-12-14).
 
 ## Laser specifics
 

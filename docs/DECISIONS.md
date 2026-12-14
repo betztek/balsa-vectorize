@@ -739,3 +739,59 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Also fixed: `_smooth_at` judged lines by their end points only, so a mouth on a
   straight edge could merge a whole rectangle into one degenerate line.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: 3D assembly, model frame and groups
+
+- Question: which 3D frame do placed parts live in, and how do wing panels with dihedral
+  get placed from a top view that draws them flat?
+- Options: (A) glTF's frame (Y up, +Z forward) throughout; (B) the aircraft station frame
+  (x aft, y right, z up, mm), converted at export; a wing panel (C) placed directly in the
+  airframe frame, or (D) laid out flat in its own group frame and turned by the dihedral.
+- Decision: B and D. Origin per plan, stated in words; default nose front, centreline,
+  thrust line.
+- Why: plans dimension stations aft from the nose and heights from a datum, so B keeps
+  measured numbers as they are drawn; only the exporter knows about glTF. D matches how a
+  plan draws a panel and how it is built (flat on the board, then joined), so top-view
+  stations need no trigonometry and a dihedral change is one number.
+- Status: Claude, owner review pending.
+
+## 2026-12-14: 3D assembly, geometry library (manifold3d + trimesh, not build123d)
+
+- Question: `docs/DESIGN.md` and STATUS named build123d → glTF → three.js. Which library
+  builds the solids and runs the interference check?
+- Options: (A) build123d (Apache-2.0, exact B-rep on OpenCascade; its `cadquery-ocp`
+  wheel is 67 MB); (B) manifold3d (Apache-2.0, about 1 MB wheel, guaranteed-manifold mesh
+  booleans) for solids and trimesh (MIT) for `.glb`.
+- Decision: B. Licenses and sizes from PyPI, 2026-12-14.
+- Why: every solid here is a flat outline extruded or a rectangle swept along a polyline,
+  and the checks need overlap volumes to 0.1 mm, not exact surfaces. Mesh booleans are
+  fast and robust at that; the kernel is a sixtieth the size. Tried: a rib slab crossed by
+  a spar gave the exact overlap volume, and trimesh wrote the `.glb`. What B gives up is
+  STEP export for CAD; add build123d as an optional extra if that is ever wanted.
+- Status: Claude, owner review pending. Roll back by switching A2 to build123d; nothing is
+  built yet.
+
+## 2026-12-14: 3D assembly, where placements and strip paths come from
+
+- Question: how is each part's 3D position found, and what fills gaps the views leave?
+- Decision: Claude names views and boxes; tools measure stations, angles and lines; stated
+  plan dimensions (tip height, washout) count as sources. A rib's height with no side view
+  or note uses the building-board rule (flat bottom on z = 0, else chord line on z = 0),
+  flagged as assumed. A strip's path comes from a view plus notches, two views (lofting),
+  or notches alone; when two sources exist their difference is a check, not averaged.
+- Why: the same rule as part tracing (no coordinates read by eye), and a flagged default
+  keeps the pipeline moving on plans that draw no wing section.
+- Status: Claude, owner review pending.
+
+## 2026-12-14: 3D assembly, check thresholds and viewing
+
+- Question: when is an overlap an error, when is a view mismatch worth reporting, and how
+  does the owner see a model from a copyrighted plan?
+- Decision: interference over 0.1 mm beyond the designed fit is an error; projected-view
+  residuals over 0.5 mm (about a drawn line width) warn. Review PNGs (top, side, front,
+  three-quarter, overlays) rendered headless and posted in the thread; an interactive
+  viewer per plan only as a private artifact; the generic viewer here loads three.js
+  pinned from npm, not vendored.
+- Why: thresholds assumed, to revisit after the first real plan. PNGs work on a phone with
+  nothing installed; plan geometry never goes on a public URL (`docs/DESIGN.md`).
+- Status: Claude, owner review pending.
