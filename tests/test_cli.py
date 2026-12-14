@@ -223,3 +223,11 @@ def test_trace_fit_flags_gaps_where_the_outline_turns(tmp_path):
     assert result.returncode == 0, result.stderr
     (o,) = json.loads(result.stdout)["outlines"]
     assert any(f.startswith("gap at ") for f in o["flags"]), o["flags"]
+
+
+@pytest.mark.parametrize("extra", [["--extend-mm", "5"], ["--cells", "--extend-mm", "-1"]])
+def test_trace_refuses_extend_mm_where_it_would_do_nothing(tmp_path, extra):
+    assert run_cli("synth-sheet", "--out", str(tmp_path)).returncode == 0
+    result = run_cli("trace", str(tmp_path / "sheets" / "sheet1.png"), *extra)
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["error"]["code"] == "bad_extend"

@@ -477,7 +477,8 @@ def extend_ends(ink, reach_px, lead_px, edge=True):
     direction: two ends whose continuations meet within reach_px (a corner left open, or
     a straight line broken) are drawn to their meeting point; else an end whose
     continuation meets other ink, or (with edge) the image edge, within reach_px is drawn
-    to it. Returns (ink, mask of the added ink, number of ends extended)."""
+    to it. Returns (ink, mask of the drawn-on ink (not 1-2 px breaks closed),
+    number of ends extended)."""
     rows, cols = ink.shape
     # Hairline breaks first (a scan dropout 1-2 px wide): pinholes beside one fork the
     # skeleton, so neither bridge_gaps nor the line ends below find an end there.
@@ -501,7 +502,8 @@ def extend_ends(ink, reach_px, lead_px, edge=True):
             if abs(np.linalg.det(m)) < math.sin(math.radians(30)):
                 # Near parallel: a broken straight line, if the ends face each other.
                 gap = q - p
-                if u @ v < -0.95 and gap @ u > 0 and abs(_cross2(u, gap)) <= half + 1:
+                facing = u @ v < -0.95 and gap @ u > 0 and gap @ v < 0
+                if facing and np.hypot(*gap) <= reach_px and abs(_cross2(u, gap)) <= half + 1:
                     pairs.append((float(np.hypot(*gap)), a, b, (p + q) / 2))
                 continue
             t1, t2 = np.linalg.solve(m, q - p)
@@ -542,7 +544,7 @@ def extend_ends(ink, reach_px, lead_px, edge=True):
             if 0 <= i < rows and 0 <= j < cols:
                 added[i, j] = True
     added = ndimage.binary_dilation(added, structure=morphology.disk(max(1, round(half))))
-    added = (added & ~ink) | hair
+    added &= ~ink  # the hairline closing is in ink already: bridged, like bridge_gaps
     return ink | added, added, len(targets)
 
 
@@ -650,6 +652,7 @@ def trace_cells(image, dpi=300, border=False, extend_mm=0.0):
                 "outline_px": _to_sheet(loop, r0 + 1, c0 + 1, z).tolist(),
                 "stroke_px": width,
                 "around": around,
+                "touches": touches,
                 "flags": flags,
             }
         )
@@ -657,7 +660,7 @@ def trace_cells(image, dpi=300, border=False, extend_mm=0.0):
     for o in out:
         around = o.pop("around")
         o["inside_of"] = None
-        if not o["flags"] and len(around) == 1:
+        if not o.pop("touches") and len(around) == 1:
             (j,) = around
             if j in loops and measure.points_in_poly(loops[o["cell"]][:1], loops[j])[0]:
                 o["inside_of"] = int(j)

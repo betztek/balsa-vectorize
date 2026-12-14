@@ -420,6 +420,10 @@ def _trace(args):
         _emit({"error": {"code": "no_dpi", "message": "image states no dpi; pass --dpi"}})
         return 2
     dpi = round(float(dpi), 2)  # PNG stores whole px per metre: 300 dpi reads 299.9994
+    if args.extend_mm < 0 or (args.extend_mm and (args.fill or not (args.cells or args.border))):
+        msg = "--extend-mm takes a length of 0 or more, and works only with --cells or --border"
+        _emit({"error": {"code": "bad_extend", "message": msg}})
+        return 2
     grey = ink_image(np.asarray(image.convert("RGB")), args.ink, args.thicken)
     if args.fill:
         outlines = trace_fill(grey, dpi=dpi)

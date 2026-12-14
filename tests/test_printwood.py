@@ -107,7 +107,7 @@ def test_line_ends_short_of_the_edge_are_extended_to_it(tmp_path, preset):
     assert any("extended" in f for f in f1_cell["flags"])
 
 
-def _open_corner_sheet(gap_mm, dpi=300, dropout=False):
+def _open_corner_sheet(gap_mm, dpi=300, dropout=False, divider=True):
     """A 40 x 20 mm box at (10, 10) mm on a 60 x 40 mm sheet, each side stopping gap_mm
     short of both corners, and a divider at x = 30 mm from the bottom side stopping gap_mm
     short of the top side (kit printwood drafting: lines stop short of their corners)."""
@@ -127,7 +127,8 @@ def _open_corner_sheet(gap_mm, dpi=300, dropout=False):
     seg((10 + g, 30), (50 - g, 30))
     seg((10, 10 + g), (10, 30 - g))
     seg((50, 10 + g), (50, 30 - g))
-    seg((30, 30), (30, 10 + g))  # divider: touches the bottom side, stops short of the top
+    if divider:  # touches the bottom side, stops short of the top
+        seg((30, 30), (30, 10 + g))
     out = np.asarray(img.resize((img.width // ss, img.height // ss), Image.BOX)).astype(float)
     if dropout:  # a scan dropout: one pixel column of the bottom side lost, with a pinhole
         c, r = round(20 * k), round(30 * k)  # in the line either side of it
@@ -189,3 +190,51 @@ def test_a_hairline_break_in_a_line_is_closed_when_extending():
     cells = trace_cells(grey, dpi=300, extend_mm=4.0)
     best = min(cells, key=lambda c: _rect_err(c, 10, 30))
     assert _rect_err(best, 10, 30) <= 0.1
+
+
+def test_extended_cells_still_say_what_they_are_inside_of():
+    """A part closed by drawn-on line ends sits inside the scrap like any other part
+    (the box without its divider: cells sharing a line are inside of nothing)."""
+    grey = _open_corner_sheet(2.5, divider=False)
+    cells = trace_cells(grey, dpi=300, border=True, extend_mm=4.0)
+    scrap = max(cells, key=lambda c: np.ptp(np.asarray(c["outline_px"])[:, 0]))
+    part = min(cells, key=lambda c: _rect_err(c, 10, 50))
+    assert _rect_err(part, 10, 50) <= 0.1
+    assert any("extended" in f for f in part["flags"])
+    assert part["inside_of"] == scrap["cell"]
+
+
+def test_line_ends_further_apart_than_the_reach_are_left_open():
+    """Corners left open by 2.5 mm stay open with a 1.5 mm reach (rays of about 2.4 mm),
+    and the divider stopping 2.5 mm short of the top side isn't drawn on."""
+    grey = _open_corner_sheet(2.5)
+    cells = trace_cells(grey, dpi=300, extend_mm=1.5)
+    assert not any(_rect_err(c, 10, 30) < 0.5 for c in cells)
+    assert not any(_rect_err(c, 30, 50) < 0.5 for c in cells)
+
+
+@pytest.mark.parametrize("reach_mm, joined", [(4.0, True), (2.5, False)])
+def test_a_broken_straight_line_is_joined_within_the_reach(reach_mm, joined):
+    """A line along y = 10 mm broken between x = 15 and 18 mm (a 3 mm gap)."""
+    from PIL import ImageDraw
+
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    ss = 4
+    img = Image.new("L", (round(33 * k) * ss, round(20 * k) * ss), 255)
+    d = ImageDraw.Draw(img)
+    w = round(0.3 * k * ss)
+    for a, b in ((5, 15), (18, 28)):
+        d.line([(a * k * ss, 10 * k * ss), (b * k * ss, 10 * k * ss)], fill=0, width=w)
+    grey = np.asarray(img.resize((img.width // ss, img.height // ss), Image.BOX)).astype(float)
+    ink = grey < 128
+    out, added, n = extend_ends(ink, reach_mm * k, round(1.5 * k), edge=False)
+    if not joined:
+        assert n == 0 and not added.any()
+        return
+    rows, cols = np.nonzero(added)
+    assert n == 2
+    assert cols.min() >= 14.5 * k and cols.max() <= 18.5 * k
+    assert abs(rows.mean() - 10 * k) <= 1.0
+    assert out[round(10 * k), round(15 * k) : round(18 * k)].all()
