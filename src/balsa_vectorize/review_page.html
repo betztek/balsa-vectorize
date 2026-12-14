@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root { --ok: #1a9641; --warn: #d98e00; --bad: #d7191c; --ref: #c51b7d; --hole: #2c7fb8;
+  --mated: #2166ac; --line: #ccc; --muted: #666; --bg: #fafafa; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #222;
+  background: var(--bg); display: flex; flex-direction: column; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: #fff; }
+header h1 { font-size: 16px; margin: 0; flex: 1 1 200px; }
+.tol { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; }
+.tol input { flex: 1; min-width: 120px; }
+.tol output { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend { display: flex; gap: 10px; font-size: 13px; color: var(--muted); }
+.sw { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle;
+  margin-right: 3px; }
+main { flex: 1; min-height: 0; display: flex; }
+#listpane { flex: 1; overflow: auto; }
+#detail { flex: 1; display: none; flex-direction: column; min-height: 0; }
+main.show-detail #listpane { display: none; }
+main.show-detail #detail { display: flex; }
+.tabs { display: flex; gap: 4px; padding: 8px 12px 0; position: sticky; top: 0; background: var(--bg);
+  z-index: 1; }
+.tabs button { flex: 1; }
+button { font: inherit; padding: 7px 12px; border: 1px solid var(--line); background: #fff;
+  border-radius: 8px; cursor: pointer; }
+button.on, .chip.on { background: #222; color: #fff; border-color: #222; }
+#parts, #sheets { padding: 8px 12px 16px; }
+.card { display: flex; gap: 10px; padding: 8px; margin-bottom: 8px; background: #fff;
+  border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.card.sel { outline: 2px solid #222; }
+.thumb { flex: 0 0 120px; height: 72px; position: relative; background: #eee; border-radius: 6px;
+  overflow: hidden; }
+.thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.meta { min-width: 0; flex: 1; }
+.meta b { font-size: 15px; }
+.meta .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.pill { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px;
+  color: #fff; margin-right: 4px; }
+.bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line);
+  background: #fff; }
+.bar #dtitle { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#stage { position: relative; flex: 0 0 55vh; background: #ddd; overflow: hidden; }
+#view { width: 100%; height: 100%; touch-action: none; display: block; cursor: grab; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: #fff;
+  border-bottom: 1px solid var(--line); align-items: center; }
+.chip { padding: 5px 10px; border-radius: 16px; font-size: 14px; }
+.chips label { font-size: 14px; display: flex; align-items: center; gap: 6px; }
+#info { padding: 10px 12px 24px; overflow: auto; flex: 1; }
+#info h2 { font-size: 15px; margin: 12px 0 4px; }
+#info ul { margin: 4px 0; padding-left: 20px; }
+#info dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+#info dt { color: var(--muted); }
+#info dd { margin: 0; }
+.sheet { margin-bottom: 16px; }
+.sheet svg { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); }
+.sheet path { cursor: pointer; }
+footer { font-size: 12px; color: var(--muted); padding: 4px 12px; }
+@media (min-width: 900px) {
+  #listpane { flex: 0 0 380px; border-right: 1px solid var(--line); }
+  #detail, main.show-detail #detail { display: flex; }
+  main.show-detail #listpane { display: block; }
+  #back { display: none; }
+  #stage { flex: 1 1 auto; }
+  #info { flex: 0 0 auto; max-height: 30vh; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="tol">
+    <label for="tol">Tolerance</label>
+    <input id="tol" type="range" min="0" max="100" step="1" aria-label="Deviation tolerance">
+    <output id="tolv"></output>
+  </div>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--ok)"></i>&le; T/2</span>
+    <span><i class="sw" style="background:var(--warn)"></i>&le; T</span>
+    <span><i class="sw" style="background:var(--bad)"></i>&gt; T</span>
+    <span><i class="sw" style="background:var(--ref)"></i>reference</span>
+  </div>
+</header>
+<main id="app">
+  <section id="listpane">
+    <div class="tabs">
+      <button id="tab-parts" class="on">Parts</button>
+      <button id="tab-sheets">Sheets</button>
+    </div>
+    <div id="parts"></div>
+    <div id="sheets" hidden></div>
+  </section>
+  <section id="detail">
+    <div class="bar">
+      <button id="back" aria-label="Back to the list">&lsaquo; List</button>
+      <span id="dtitle"></span>
+      <button id="prev" aria-label="Previous part">&lsaquo;</button>
+      <button id="next" aria-label="Next part">&rsaquo;</button>
+    </div>
+    <div id="stage"><svg id="view" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div class="chips" id="chips"></div>
+    <div id="info"></div>
+  </section>
+</main>
+<footer id="foot"></footer>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const NS = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+const byId = Object.fromEntries(D.parts.map((p) => [p.id, p]));
+const layers = { scan: true, outline: true, reference: true, notches: true, holes: true, axes: false };
+let opacity = 1, T = D.tolerance_mm, order = [], current = null;
+
+// Tolerance: slider 0..100 maps to 0.05..1 mm on a log scale.
+const T_MIN = 0.05, T_MAX = 1.0;
+const toT = (v) => T_MIN * Math.pow(T_MAX / T_MIN, v / 100);
+const fromT = (t) => 100 * Math.log(t / T_MIN) / Math.log(T_MAX / T_MIN);
+try { const s = parseFloat(localStorage.getItem("bv-review-tol")); if (s > 0) T = s; } catch (e) {}
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const fmt = (x, n = 2) => (x == null ? "-" : Number(x).toFixed(n));
+const inch = (mm) => (mm / 25.4).toFixed(3);
+const cls = (d) => (d <= T / 2 ? 0 : d <= T ? 1 : 2);
+const COLORS = ["var(--ok)", "var(--warn)", "var(--bad)"];
+const pathOf = (pts, close) =>
+  pts.length ? "M" + pts.map((p) => p[0] + " " + p[1]).join("L") + (close ? "Z" : "") : "";
+
+// Outline split into runs by deviation class; a run's colour is its worse end's.
+function devPaths(pts, dev) {
+  const out = ["", "", ""];
+  const n = pts.length;
+  let run = null, c = -1;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const k = Math.max(cls(dev[i]), cls(dev[j]));
+    if (k !== c) {
+      if (run) out[c] += pathOf(run);
+      run = [pts[i]]; c = k;
+    }
+    run.push(pts[j]);
+  }
+  if (run) out[c] += pathOf(run);
+  return out;
+}
+const overShare = (p) => p.dev.filter((d) => d > T).length / Math.max(1, p.dev.length);
+const worst = (p) => cls(p.dev_max);
+
+function drawPart(svg, p, interactive) {
+  svg.innerHTML = "";
+  svg.setAttribute("viewBox", `0 0 ${p.width} ${p.height}`);
+  const world = el("g", { id: interactive ? "world" : "" }, svg);
+  if (layers.scan || !interactive)
+    el("image", { href: p.image, x: 0, y: 0, width: p.width, height: p.height,
+      opacity: interactive ? opacity : 1, preserveAspectRatio: "none" }, world);
+  const sw = interactive ? 2 : 1.5;
+  const line = { fill: "none", "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" };
+  if (p.reference && p.reference.outline_px && (layers.reference || !interactive))
+    el("path", { ...line, d: pathOf(p.reference.outline_px, true), stroke: "var(--ref)",
+      "stroke-width": sw, "stroke-dasharray": interactive ? "6 4" : "" }, world);
+  if (layers.outline || !interactive)
+    devPaths(p.outline, p.dev).forEach((d, i) => {
+      if (d) el("path", { ...line, d, stroke: COLORS[i], "stroke-width": sw }, world);
+    });
+  if (!interactive) return;
+  if (layers.holes)
+    p.holes.forEach((h) => el("path", { ...line, d: pathOf(h, true), stroke: "var(--hole)",
+      "stroke-width": 1.5 }, world));
+  if (layers.notches)
+    p.notches.forEach((n) => {
+      const e = el("path", { ...line, d: pathOf(n.poly, true),
+        stroke: n.mated ? "var(--mated)" : "var(--bad)", "stroke-width": 1.5,
+        "stroke-dasharray": n.mated ? "" : "3 2" }, world);
+      el("title", {}, e).textContent = n.label;
+    });
+  if (layers.axes) {
+    const [o, x, y] = p.axes;
+    el("path", { ...line, d: `M${o[0]} ${o[1]}L${x[0]} ${x[1]}`, stroke: "#b2182b",
+      "stroke-width": 2 }, world);
+    el("path", { ...line, d: `M${o[0]} ${o[1]}L${y[0]} ${y[1]}`, stroke: "#1b7837",
+      "stroke-width": 2 }, world);
+  }
+}
+
+// --- List ---
+function sortParts() {
+  order = D.parts.slice().sort((a, b) => overShare(b) - overShare(a) || b.dev_max - a.dev_max)
+    .map((p) => p.id);
+}
+function renderList() {
+  const box = $("parts");
+  box.innerHTML = "";
+  for (const id of order) {
+    const p = byId[id];
+    const card = document.createElement("div");
+    card.className = "card" + (id === current ? " sel" : "");
+    card.dataset.id = id;
+    const th = document.createElement("div");
+    th.className = "thumb";
+    const svg = el("svg", { preserveAspectRatio: "xMidYMid meet" }, th);
+    drawPart(svg, p, false);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const sh = overShare(p);
+    const share = sh > 0 && sh < 0.005 ? "<1" : Math.round(100 * sh);
+    const ref = p.reference
+      ? (p.reference.confident ? `ref ${p.reference.label || p.reference.id}` : "ref: no match")
+      : "no reference";
+    const nflags = p.flags.length + p.review_flags.length;
+    meta.innerHTML = `<b></b><div class="sub"></div><div class="sub"></div>`;
+    meta.children[0].textContent = (p.label ? p.label + " · " : "") + p.id;
+    meta.children[1].innerHTML =
+      `<span class="pill" style="background:${COLORS[worst(p)]}">${share}% over</span>` +
+      `max ${fmt(p.dev_max)} mm`;
+    meta.children[2].textContent = `${ref} · ${p.dev_source} · ${nflags} flag${nflags === 1 ? "" : "s"} · ${p.status}`;
+    card.append(th, meta);
+    card.onclick = () => open(id);
+    box.appendChild(card);
+  }
+}
+function renderSheets() {
+  const box = $("sheets");
+  box.innerHTML = "";
+  for (const s of D.sheets) {
+    const wrap = document.createElement("div");
+    wrap.className = "sheet";
+    const h = document.createElement("h3");
+    h.textContent = "Sheet " + s.id;
+    const svg = el("svg", { viewBox: `0 0 ${s.width} ${s.height}` });
+    el("image", { href: s.image, x: 0, y: 0, width: s.width, height: s.height }, svg);
+    for (const q of s.parts) {
+      const p = byId[q.id];
+      const e = el("path", { d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
+        stroke: COLORS[worst(p)], "stroke-width": 2.5, "vector-effect": "non-scaling-stroke" }, svg);
+      el("title", {}, e).textContent = (p.label || "") + " " + p.id;
+      e.onclick = () => open(q.id);
+    }
+    wrap.append(h, svg);
+    box.appendChild(wrap);
+  }
+}
+
+// --- Detail ---
+let view = { s: 1, x: 0, y: 0 };
+function applyView() {
+  const w = $("world");
+  if (w) w.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.s})`);
+}
+function renderChips() {
+  const box = $("chips");
+  box.innerHTML = "";
+  const names = { scan: "Scan", outline: "Outline", reference: "Reference", notches: "Notches",
+    holes: "Holes", axes: "Axes" };
+  for (const k in names) {
+    const b = document.createElement("button");
+    b.className = "chip" + (layers[k] ? " on" : "");
+    b.textContent = names[k];
+    b.setAttribute("aria-pressed", layers[k]);
+    b.dataset.layer = k;
+    b.onclick = () => { layers[k] = !layers[k]; renderChips(); renderDetail(false); };
+    box.appendChild(b);
+  }
+  const lab = document.createElement("label");
+  lab.innerHTML = 'Scan <input type="range" min="0" max="100" aria-label="Scan opacity">';
+  const r = lab.querySelector("input");
+  r.value = Math.round(opacity * 100);
+  r.oninput = () => { opacity = r.value / 100; const i = $("view").querySelector("image");
+    if (i) i.setAttribute("opacity", opacity); };
+  box.appendChild(lab);
+  const reset = document.createElement("button");
+  reset.className = "chip";
+  reset.textContent = "Fit";
+  reset.onclick = () => { view = { s: 1, x: 0, y: 0 }; applyView(); };
+  box.appendChild(reset);
+}
+function info(p) {
+  const r = p.reference;
+  const share = Math.round(100 * overShare(p));
+  const rows = [
+    ["Part", (p.label ? p.label + " · " : "") + p.id],
+    ["Status", p.status], ["Qty", p.qty], ["Material", p.material], ["Sheet", p.sheet],
+    ["Deviation", `${p.dev_source === "reference" ? "vs reference" : "off-ink (vs the drawn line)"}`],
+    ["Mean / max", `${fmt(p.dev_mean)} / ${fmt(p.dev_max)} mm (${inch(p.dev_mean)} / ${inch(p.dev_max)} in)`],
+    ["Over T", `${share}% of the outline`],
+  ];
+  if (r) {
+    rows.push(["Reference", r.confident ? `${r.label || "-"} · ${r.id} (${r.set})` : "no confident match"]);
+    rows.push(["Match", `mean ${fmt(r.mean_mm, 3)} mm, max ${fmt(r.max_mm, 2)} mm${r.mirror ? ", mirrored" : ""}`]);
+    if (r.runner_up) rows.push(["Runner-up", `${r.runner_up.label || "-"} · ${r.runner_up.id}, mean ${fmt(r.runner_up.mean_mm, 3)} mm`]);
+  }
+  const nb = p.notches.filter((n) => !n.mated).length;
+  rows.push(["Notches", `${p.notches.length} (${nb} without material)`]);
+  rows.push(["Image", `${fmt(1 / p.mm_per_px, 1)} px/mm`]);
+  const box = $("info");
+  box.innerHTML = "<dl></dl>";
+  const dl = box.firstChild;
+  for (const [k, v] of rows) {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v == null ? "-" : String(v);
+    dl.append(dt, dd);
+  }
+  const flags = p.review_flags.concat(p.flags);
+  if (flags.length) {
+    const h = document.createElement("h2"); h.textContent = `Flags (${flags.length})`;
+    const ul = document.createElement("ul");
+    for (const f of flags) { const li = document.createElement("li"); li.textContent = f; ul.appendChild(li); }
+    box.append(h, ul);
+  }
+}
+function renderDetail(resetView) {
+  const p = byId[current];
+  if (!p) return;
+  $("dtitle").textContent = (p.label ? p.label + " · " : "") + p.id;
+  drawPart($("view"), p, true);
+  if (resetView) view = { s: 1, x: 0, y: 0 };
+  applyView();
+  info(p);
+}
+function open(id) {
+  if (location.hash !== "#" + encodeURIComponent(id)) location.hash = encodeURIComponent(id);
+  else route();
+}
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const app = $("app");
+  if (byId[id]) {
+    current = id;
+    app.className = "show-detail";
+    renderDetail(true);
+    document.querySelectorAll(".card").forEach((c) => c.classList.toggle("sel", c.dataset.id === id));
+  } else {
+    app.className = "";
+    if (current) { const c = document.querySelector(`.card[data-id="${CSS.escape(current)}"]`);
+      if (c) c.scrollIntoView({ block: "nearest" }); }
+  }
+}
+function step(k) {
+  if (!current) return;
+  const i = order.indexOf(current);
+  open(order[(i + k + order.length) % order.length]);
+}
+
+// Pan and zoom: one pointer pans, two pinch; wheel zooms.
+(function () {
+  const svg = $("view");
+  const pts = new Map();
+  let last = null;
+  function toSvg(cx, cy) {
+    const p = byId[current], r = svg.getBoundingClientRect();
+    const k = Math.min(r.width / p.width, r.height / p.height);
+    return [(cx - r.left - (r.width - p.width * k) / 2) / k, (cy - r.top - (r.height - p.height * k) / 2) / k];
+  }
+  function zoomAt(cx, cy, f) {
+    const [px, py] = toSvg(cx, cy);
+    const s = Math.min(Math.max(view.s * f, 0.5), 80);
+    f = s / view.s;
+    view = { s, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
+    applyView();
+  }
+  svg.addEventListener("pointerdown", (e) => { svg.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, [e.clientX, e.clientY]); last = null; });
+  const up = (e) => { pts.delete(e.pointerId); last = null; };
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+  svg.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId) || !current) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const a = [...pts.values()];
+    const cx = a.reduce((q, p) => q + p[0], 0) / a.length;
+    const cy = a.reduce((q, p) => q + p[1], 0) / a.length;
+    const d = a.length > 1 ? Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) : 0;
+    if (last) {
+      const [x0, y0] = toSvg(last.x, last.y), [x1, y1] = toSvg(cx, cy);
+      view.x += x1 - x0; view.y += y1 - y0;
+      applyView();
+      if (a.length > 1 && last.d > 0) zoomAt(cx, cy, d / last.d);
+    }
+    last = { x: cx, y: cy, d };
+  });
+  svg.addEventListener("wheel", (e) => { e.preventDefault();
+    zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
+  svg.addEventListener("dblclick", (e) => zoomAt(e.clientX, e.clientY, 2));
+  // Swipe on the info panel: next or previous part.
+  let sx = null;
+  $("info").addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; }, { passive: true });
+  $("info").addEventListener("touchend", (e) => {
+    if (sx == null) return;
+    const dx = e.changedTouches[0].clientX - sx; sx = null;
+    if (Math.abs(dx) > 60) step(dx < 0 ? 1 : -1);
+  });
+})();
+
+// --- Wiring ---
+function setT(t) {
+  T = t;
+  $("tolv").textContent = `${t.toFixed(2)} mm (${inch(t)} in)`;
+  try { localStorage.setItem("bv-review-tol", String(t)); } catch (e) {}
+  sortParts(); renderList(); renderSheets();
+  if (current) renderDetail(false);
+}
+$("tol").value = Math.round(fromT(T));
+$("tol").oninput = (e) => setT(toT(Number(e.target.value)));
+$("back").onclick = () => { location.hash = ""; };
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("tab-parts").onclick = () => { $("parts").hidden = false; $("sheets").hidden = true;
+  $("tab-parts").classList.add("on"); $("tab-sheets").classList.remove("on"); };
+$("tab-sheets").onclick = () => { $("parts").hidden = true; $("sheets").hidden = false;
+  $("tab-sheets").classList.add("on"); $("tab-parts").classList.remove("on"); };
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowRight" || e.key === "j") step(1);
+  else if (e.key === "ArrowLeft" || e.key === "k") step(-1);
+  else if (e.key === "Escape") location.hash = "";
+});
+window.addEventListener("hashchange", route);
+$("title").textContent = D.plan.title;
+$("foot").textContent = `${D.parts.length} parts · ${D.tool.name} ${D.tool.version}`;
+renderChips();
+setT(T);
+if (!location.hash && window.matchMedia("(min-width: 900px)").matches && order.length) open(order[0]);
+else route();
+</script>
+</body>
+</html>

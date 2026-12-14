@@ -11,7 +11,8 @@ license = "MIT"
 requires-python = ">=3.11"
 # Licenses (checked 2026-12-12; manifold3d 2026-12-14): ezdxf MIT; manifold3d Apache-2.0;
 # Pillow MIT-CMU; PyMuPDF AGPL-3.0 or commercial (docs/DECISIONS.md); PyYAML MIT; numpy,
-# scipy, scikit-image BSD-3-Clause.
+# scipy, scikit-image BSD-3-Clause. Dev: playwright Apache-2.0 (2026-12-14; 1.63 matches the
+# cloud environment's Chromium build, so it needs no browser download there).
 dependencies = [
     "ezdxf>=1.4",
     "manifold3d>=4.0",
@@ -25,13 +26,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["playwright>=1.63,<1.64", "pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 bv = "balsa_vectorize.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+balsa_vectorize = ["*.html"]
 
 [tool.ruff]
 line-length = 100

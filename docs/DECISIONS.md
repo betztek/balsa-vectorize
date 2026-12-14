@@ -810,3 +810,25 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
 - Why: smallest useful first step that a real plan can use, with every expected value in
   the tests worked by hand.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: Review page v1 details (`bv review-page`)
+
+- Question: what the first review page measures and how it picks what to show, where
+  `docs/REVIEW-PAGE.md` leaves it open.
+- Decisions: (1) Each part's image is cropped around its outline's bounding box plus 5 mm
+  (0.2 in), not around `crop_px`: some regions are whole pages (printwood cells,
+  synthetic sheets). (2) Downsampling: 20 px/mm (508 dpi) and at most 4 MP per part
+  image, both assumed; box filter, so the overlay keeps the exact pixel map. (3)
+  "Off-ink": distance from each outline sample to the nearest pixel darker than the
+  crop's Otsu threshold, taken to that pixel's edge (centre less half a pixel); known to
+  about a pixel. Colour scans (blue ink) are read as grey. (4) Reference pairing:
+  the 4 references closest in area and perimeter are registered (rotation, shift, mirror,
+  no scale), best symmetric mean wins; ambiguous when a different shape (another label,
+  or area or perimeter off by more than 0.1%) is within 20% + 0.005 mm of the best; weak
+  over 0.5 mm. Both thresholds assumed. (5) Deviation against a confident reference is the
+  distance from each traced sample to the placed reference outline (one-sided). (6) The
+  browser check runs in CI: Playwright for Python, dev dependency (Apache-2.0).
+- Why: exact overlay first (tested against the drawn line's centre on a distorted synthetic
+  sheet, under 0.05 px); the rest are the cheapest rules that agree with the hand pairings
+  in balsa-plans (Jimmie Allen root rib: wr4, 0.047 mm mean, as in its check notes).
+- Status: Claude, owner review pending.

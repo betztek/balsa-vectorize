@@ -111,6 +111,9 @@ fits (owner, 2026-12-11). Order:
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
       Review page spec v1 agreed (owner, 2026-12-14): `docs/REVIEW-PAGE.md`
       (`bv review-page`, self-contained HTML per plan; approve/reject is v2).
+      v1 proof of concept done (2026-12-14): `bv review-page` (crops, layers, reference
+      pairing, off-ink, tolerance slider, phone and desktop layout, Playwright in CI).
+      Left: approve/reject (v2), README shots with shot-scraper, colour-ink off-ink.
 - [ ] When CC or public-domain test files are first needed: revisit the approval rule for
       third-party files in this repo. Kept as "owner approves each" for now (owner, 2026-12-11).
 
