@@ -602,7 +602,8 @@ def _v_bite(n_poly, ring, m0, m1, centre, nrm, outer=None):
     den = _cross(d0, d1)
     if abs(den) > 1e-9:
         meet = c0 + d0 * (_cross(c1 - c0, d1) / den)
-        depth = max(depth, float((meet - centre) @ nrm))
+        # Noisy walls can meet far off: the rounding is a line width, not a third.
+        depth = min(max(depth, float((meet - centre) @ nrm)), 1.5 * depth)
     return depth, span, nrm, "v"
 
 

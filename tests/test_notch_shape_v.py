@@ -58,3 +58,24 @@ def test_mouth_on_a_straight_edge_keeps_the_outline():
             {"type": "line", "to": [0.0, 12.0]}, {"type": "line", "to": [0.0, 0.0]}]
     got = _smooth_at(np.array([14.2, 12.0]), np.array([10.8, 12.0]), [0.0, 0.0], segs)
     assert got == segs
+
+
+def scallop_block(sag):
+    """The block with a round dip in its top edge, 4 mm across and `sag` deep: wider than
+    the old closing disc (half the strip + 0.5 mm, 1.69 mm) but within a V's (2.88 mm)."""
+    r = (4.0 + sag * sag) / (2 * sag)
+    block = v_block()
+    block["features"] = []
+    block["outline"]["segments"] = [
+        {"type": "line", "to": [25.0, 0.0]}, {"type": "line", "to": [25.0, 12.0]},
+        {"type": "line", "to": [14.5, 12.0]},
+        {"type": "arc", "to": [10.5, 12.0], "radius": r, "ccw": False, "large": False},
+        {"type": "line", "to": [0.0, 12.0]}, {"type": "line", "to": [0.0, 0.0]}]
+    return block
+
+
+@pytest.mark.parametrize("sag", [1.0, 1.5, 2.0])
+def test_a_round_dip_is_no_notch(tmp_path, sag):
+    """The wider disc a V needs must not turn round dips into notches (rect or V)."""
+    o = trace(make_sheet(tmp_path, 0, scallop_block(sag)), "--notch-shape")
+    assert o["notches"] == [], o["notches"]

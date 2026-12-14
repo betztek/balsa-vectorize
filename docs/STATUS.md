@@ -28,7 +28,8 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    sits in a V notch. Part model, cutting and DXF export done 2026-12-14 (`shape: v`,
    `across: diagonal`). `bv trace --notch-shape` finds them (2026-12-14, synthetic
    only). Left: try it on KK Cadet's ribs; the segment-based detector (without
-   `--notch-shape`) still finds only rectangles; V notches on arc edges.
+   `--notch-shape`) still finds only rectangles; V notches on arc edges; a V within
+   half its width of a corner is dropped without a flag.
 6. Sharp points (rib trailing edges): the fitter restores them (2026-12-14, DECISIONS).
    Left: a traced tip that comes out blunt (about 1.5 mm across, 3 of Mr Mulligan
    303E's 18 ribs) is not extended to a point.
