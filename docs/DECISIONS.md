@@ -682,6 +682,11 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   left alone (it is at its corner; drawing it on left a spur to the edge); 1 to 2 px
   breaks are closed first (3 x 3 closing: pinholes beside a break fork the skeleton, so
   no end is found there).
+- Added 2026-12-14 (sheet 303E ribs stayed open): two ends that each point at the
+  other within 30 deg are joined end to end, even off line (a curved lower surface
+  meeting the trailing-edge line nearly end on); an end's direction is fitted only over
+  the stretch that stays within 2 px of its first 1.5 mm, so a short line after a corner
+  no longer points the extension round the corner.
 - Result: on 303A all 8 parts close at `--extend-mm 8` (one corner needed 6.3 mm: its
   arc fades out before the base line). The "303A" label leaves a 7.7 x 5.3 mm cell
   inside its "0": which cells are parts stays the caller's call.

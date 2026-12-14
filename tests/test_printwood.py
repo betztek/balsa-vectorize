@@ -238,3 +238,95 @@ def test_a_broken_straight_line_is_joined_within_the_reach(reach_mm, joined):
     assert cols.min() >= 14.5 * k and cols.max() <= 18.5 * k
     assert abs(rows.mean() - 10 * k) <= 1.0
     assert out[round(10 * k), round(15 * k) : round(18 * k)].all()
+
+
+def _lines_sheet(lines, w_mm=40, h_mm=30, dpi=300):
+    """Ink mask of straight lines [((x0, y0), (x1, y1)), ...] in mm (y down), 0.3 mm wide."""
+    from PIL import ImageDraw
+
+    k = dpi / 25.4
+    ss = 4
+    img = Image.new("L", (round(w_mm * k) * ss, round(h_mm * k) * ss), 255)
+    d = ImageDraw.Draw(img)
+    for a, b in lines:
+        d.line([(a[0] * k * ss, a[1] * k * ss), (b[0] * k * ss, b[1] * k * ss)], fill=0,
+               width=round(0.3 * k * ss))
+    return np.asarray(img.resize((img.width // ss, img.height // ss), Image.BOX)) < 128
+
+
+def _joined(ink, out):
+    from scipy import ndimage
+
+    return ndimage.label(ink)[1] > ndimage.label(out)[1]
+
+
+def test_ends_that_face_each_other_off_line_are_joined():
+    """A rib's lower surface (Mr Mulligan 303E) stops 2.5 mm short of the trailing-edge
+    line, coming in at 20 deg and 0.5 mm above it: neither end's ray meets the other's
+    ink, but each points at the other end. Joined end to end."""
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    a = (17.5, 9.5)
+    s = (a[0] - 10 * np.cos(np.radians(20)), a[1] - 10 * np.sin(np.radians(20)))
+    ink = _lines_sheet([(s, a), ((20, 10), (32, 10))])
+    out, added, _ = extend_ends(ink, 4 * k, round(1.5 * k), edge=False)
+    assert _joined(ink, out)
+    cols = np.nonzero(added)[1]
+    assert cols.min() >= 17 * k and cols.max() <= 20.5 * k  # just the gap
+
+
+def test_a_short_line_end_takes_its_direction_from_before_its_corner():
+    """A step: a vertical line, then a 4 mm horizontal line stopping 2.5 mm short of
+    another vertical line. The end's direction comes from the horizontal stretch only
+    (it walked round the corner and pointed the extension down at a slant before)."""
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    ink = _lines_sheet([((6, 5), (6, 20)), ((6, 20), (10, 20)), ((12.5, 10), (12.5, 25))])
+    out, added, _ = extend_ends(ink, 4 * k, round(1.5 * k), edge=False)
+    assert _joined(ink, out)
+    rows, cols = np.nonzero(added)
+    assert abs(rows.mean() - 20 * k) <= 1.0 and rows.max() - rows.min() <= 0.5 * k
+    assert cols.min() >= 9.5 * k and cols.max() <= 12.6 * k
+
+
+def test_an_end_just_past_its_corner_still_closes_it():
+    """A step down onto a base line that stops short: the vertical line ends a hair below
+    the base line's centre (its ray never crosses the base line's ray ahead of it), the
+    base line stops 2.5 mm short of it."""
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    ink = _lines_sheet([((10, 5), (10, 20.1)), ((12.5, 20), (30, 20))])
+    out, added, _ = extend_ends(ink, 4 * k, round(1.5 * k), edge=False)
+    assert _joined(ink, out)
+    rows = np.nonzero(added)[0]
+    assert rows.max() <= 20.5 * k
+
+
+def test_parallel_strokes_side_by_side_are_not_joined():
+    """Two separate strokes 1.5 mm apart, ends 3 mm apart along them (hatching, a
+    dimension line beside an outline): not one line broken, so left alone."""
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    ink = _lines_sheet([((5, 10), (15, 10)), ((18, 11.5), (30, 11.5))])
+    out, _, _ = extend_ends(ink, 4 * k, round(1.5 * k), edge=False)
+    assert not _joined(ink, out)
+
+
+def test_a_40_degree_bend_left_open_is_closed_at_its_apex():
+    """Two lines meeting at 140 deg (a 40 deg bend), each stopping 1.5 mm short of the
+    apex at (20, 10) mm: drawn on to the apex, not joined by a chord across it."""
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    t = np.radians(40)
+    a0 = (20 - 1.5, 10.0)
+    b0 = (20 + 1.5 * np.cos(t), 10 + 1.5 * np.sin(t))
+    b1 = (20 + 12 * np.cos(t), 10 + 12 * np.sin(t))
+    ink = _lines_sheet([((8, 10), a0), (b0, b1)])
+    out, _, _ = extend_ends(ink, 4 * k, round(1.5 * k), edge=False)
+    assert _joined(ink, out)
+    assert out[round(10 * k), round(20 * k) - 1 : round(20 * k) + 1].any()  # the apex

@@ -447,7 +447,8 @@ EXTEND_LEAD_MM = 1.5  # a line end's direction: from its skeleton this far back 
 def _line_ends(skel, lead_px):
     """[(end point (row, col), unit direction out of the line)] for skeleton ends whose
     branch runs at least lead_px without a junction (shorter ones are spurs at corners
-    and blobs); the direction is the line fitted to the branch, up to 3 x lead_px of it."""
+    and blobs); the direction is the line fitted to the branch, up to 3 x lead_px of it,
+    as far as it stays within 2 px of the line through its first lead_px."""
     rows, cols = skel.shape
     count = ndimage.convolve(skel.astype(int), np.ones((3, 3), int), mode="constant") - 1
     out = []
@@ -465,7 +466,14 @@ def _line_ends(skel, lead_px):
         if len(path) <= lead_px:
             continue
         pts = np.array(path, float)
-        d = np.linalg.svd(pts - pts.mean(axis=0))[2][0]  # the branch's line, up to 3 leads
+        # The line over the first lead, then over as much more of the branch as stays on
+        # it (up to 3 leads): a corner further back would turn the direction.
+        lead = pts[: int(lead_px) + 1]
+        d = np.linalg.svd(lead - lead.mean(axis=0))[2][0]
+        off = np.abs((pts - lead.mean(axis=0)) @ np.array([-d[1], d[0]]))
+        n = len(pts) if (off <= 2.0).all() else max(len(lead), int(np.argmax(off > 2.0)))
+        pts = pts[:n]
+        d = np.linalg.svd(pts - pts.mean(axis=0))[2][0]
         if d @ (pts[0] - pts[-1]) < 0:
             d = -d
         out.append((pts[0], d))
@@ -475,7 +483,9 @@ def _line_ends(skel, lead_px):
 def extend_ends(ink, reach_px, lead_px, edge=True):
     """Ink with line ends that stop short drawn on, at the line's width, along their
     direction: two ends whose continuations meet within reach_px (a corner left open, or
-    a straight line broken) are drawn to their meeting point; else an end whose
+    a straight line broken) are drawn to their meeting point, and two near-parallel ends
+    that point at each other within 20 deg (a curve meeting a line nearly end on) are
+    joined end to end; else an end whose
     continuation meets other ink, or (with edge) the image edge, within reach_px is drawn
     to it. Returns (ink, mask of the drawn-on ink (not 1-2 px breaks closed),
     number of ends extended)."""
@@ -498,16 +508,21 @@ def extend_ends(ink, reach_px, lead_px, edge=True):
             (p, u), (q, v) = ends[a], ends[b]
             if np.hypot(*(q - p)) > 2 * reach_px:
                 continue
+            gap = q - p
             m = np.array([u, -v]).T
-            if abs(np.linalg.det(m)) < math.sin(math.radians(30)):
-                # Near parallel: a broken straight line, if the ends face each other.
-                gap = q - p
-                facing = u @ v < -0.95 and gap @ u > 0 and gap @ v < 0
-                if facing and np.hypot(*gap) <= reach_px and abs(_cross2(u, gap)) <= half + 1:
-                    pairs.append((float(np.hypot(*gap)), a, b, (p + q) / 2))
+            parallel = abs(np.linalg.det(m)) < math.sin(math.radians(30))
+            # A straight line broken: near parallel, facing, on one line.
+            on_line = (parallel and u @ v < -0.95 and gap @ u > 0 and gap @ v < 0
+                       and np.hypot(*gap) <= reach_px and abs(_cross2(u, gap)) <= half + 1)
+            # Or, near parallel, each end points at the other, off line (a curve meeting a
+            # straight line nearly end on). Either way joined end to end.
+            if on_line or (parallel and _facing(p, u, q, v, reach_px)):
+                pairs.append((float(np.hypot(*gap)), a, b, (p + q) / 2))
                 continue
-            t1, t2 = np.linalg.solve(m, q - p)
-            if 0 < t1 <= reach_px and 0 < t2 <= reach_px:
+            if parallel:
+                continue
+            t1, t2 = np.linalg.solve(m, gap)
+            if 0 < t1 <= reach_px and 0 < t2 <= reach_px:  # a corner left open
                 pairs.append((max(t1, t2), a, b, p + u * t1))
     for _, a, b, x in sorted(pairs, key=lambda e: e[0]):
         if a not in targets and b not in targets:
@@ -546,6 +561,21 @@ def extend_ends(ink, reach_px, lead_px, edge=True):
     added = ndimage.binary_dilation(added, structure=morphology.disk(max(1, round(half))))
     added &= ~ink  # the hairline closing is in ink already: bridged, like bridge_gaps
     return ink | added, added, len(targets)
+
+
+FACING_COS = math.cos(math.radians(20))
+
+
+def _facing(p, u, q, v, reach_px):
+    """Ends p (pointing u) and q (pointing v) each point at the other within 20 deg, and
+    are within reach_px. Callers use it only for near-parallel ends (their lines within
+    30 deg); ends further turned meet at a corner."""
+    gap = q - p
+    dist = float(np.hypot(*gap))
+    if dist == 0 or dist > reach_px:
+        return False
+    g = gap / dist
+    return bool(u @ g >= FACING_COS and -(v @ g) >= FACING_COS)
 
 
 def _seg_dist(p, a, b):
