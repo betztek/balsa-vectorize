@@ -61,6 +61,12 @@ def build_parser():
             "--preset", default="clean", choices=["clean", "old-print"], help="degradation"
         )
         synth.add_argument("--seed", type=int, default=0, help="random seed (default 0)")
+    sw = sub.add_parser("synth-wing", help="write a synthetic wing: parts and true assembly")
+    sw.add_argument("--out", required=True, help="plan directory to write")
+    asm = sub.add_parser("assemble", help="place parts and strips in 3D and check them")
+    asm.add_argument("plan_dir", help="plan directory: plan.yaml, parts/, assembly.yaml")
+    asm.add_argument("--interference-mm", type=float, default=0.1,
+                     help="ignore overlaps thinner than this (default 0.1)")
     tr = sub.add_parser("trace", help="closed centreline outline per part, sheet px (v0, raw)")
     tr.add_argument("image", help="sheet image (PNG)")
     tr.add_argument("--dpi", type=float, help="override the dpi stored in the image")
@@ -498,6 +504,29 @@ def _trace(args):
     return 0
 
 
+def _synth_wing(args):
+    from balsa_vectorize.synth_airframe import write_wing_plan
+
+    _emit(write_wing_plan(args.out))
+    return 0
+
+
+def _assemble(args):
+    from balsa_vectorize.assembly import check, load_plan_dir
+
+    try:
+        plan, parts, assembly = load_plan_dir(args.plan_dir)
+    except (OSError, ValueError, KeyError) as e:
+        _emit({"error": {"code": "bad_plan", "message": str(e)}})
+        return 1
+    report = check(plan, parts, assembly, interference_mm=args.interference_mm)
+    report["bodies"] = [{k: v for k, v in b.items() if k not in ("solid", "frame")}
+                        | {"volume_mm3": round(b["solid"].volume(), 4)}
+                        for b in report["bodies"]]
+    _emit(report)
+    return 0
+
+
 def _synth_rib(args):
     from pathlib import Path
 
@@ -644,6 +673,10 @@ def main(argv=None):
         return 0
     if args.command in ("synth-rib", "synth-sheet", "synth-printwood"):
         return _synth_rib(args)
+    if args.command == "synth-wing":
+        return _synth_wing(args)
+    if args.command == "assemble":
+        return _assemble(args)
     if args.command == "import-dxf":
         return _import_dxf(args)
     if args.command == "trace-vector":

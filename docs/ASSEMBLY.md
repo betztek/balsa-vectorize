@@ -1,6 +1,6 @@
 # 3D assembly
 
-Status: design, 2026-12-14. Nothing implemented. Data model: `.claude/rules/part-model.md`
+Status: design 2026-12-14; A1 and A2 implemented 2026-12-14. Data model: `.claude/rules/part-model.md`
 → assembly.yaml. Decisions made writing this: `docs/DECISIONS.md`, 2026-12-14 entries
 starting "3D assembly". Roadmap: `docs/STATUS.md` → 3D assembly track.
 
@@ -140,17 +140,19 @@ severity (error, warn, info).
    notch, slot or hole (error: they collide). A strip that touches no part (warn).
 3. **Interference.** Any two solids overlapping by more than 0.004 in (0.1 mm) beyond the
    designed fit, from the intersection of each pair whose bounding boxes meet; reported
-   with location and depth. Seats at fit 0 touch without volume; overlaps under the
-   threshold are numerical noise.
+   with location, volume and the overlap's smallest extent, measured along each body's
+   own axes (the smaller wins, so the model frame's tilt doesn't inflate it). Seats at
+   fit 0 touch without volume; overlaps under the threshold are numerical noise.
 4. **Views.** The model projected into each view, compared with what is drawn: station
    residuals, rib chord against drawn length, strip width against material, former height
    and width against side and top views at its station, member path against the drawn
    line. Mean and max in mm. Over 0.02 in (0.5 mm), about one drawn line width, is a warn.
 5. **Counts.** Instances per part equal its `qty` (a mirrored pair counts two). Every part
    is placed or listed as not placed with a reason (v0 does not place gussets).
-6. **Symmetry.** Mirrored groups match their source.
-7. **Spar line.** Matching notches across a panel lie on one straight line; residual per
-   rib. This is the "spar passes through every rib notch" check from `docs/DESIGN.md`,
+6. **Symmetry.** A `mirror_of` group is its source reflected, so it matches by
+   construction. A check returns when a plan places both sides separately.
+7. **Spar line.** The floors of the notches a strip seats in lie on one straight line
+   (a total-least-squares fit); the worst residual over 0.004 in (0.1 mm) warns. This is the "spar passes through every rib notch" check from `docs/DESIGN.md`,
    and it works before any view is measured.
 
 Thresholds are assumed; revisit them after the first real plan.
@@ -192,10 +194,11 @@ Expected values come from the generator's geometry, never from the code's output
 
 Rough size, about 50% confident: one session each, A3 two.
 
-- **A1** Schema and synthetic airframe (wing panel first): parts, true assembly.yaml, view
-  sheets.
-- **A2** `bv assemble`: solids and checks 1–3 and 5–7 on the true assembly.
-- **A3** From views: `bv fit-view`, `bv view-stations`, `bv view-path`, `bv fit-member`,
+- **A1** Schema and synthetic airframe (wing panel first): parts, true assembly.yaml. Done
+  2026-12-14 (`bv synth-wing`).
+- **A2** `bv assemble`: solids and checks 1–3, 5 and 7 on the true assembly. Done
+  2026-12-14. Seats are checked for square rectangular notches only.
+- **A3** From views: synthetic view sheets, `bv fit-view`, `bv view-stations`, `bv view-path`, `bv fit-member`,
   check 4. Synthetic wing, then fuselage.
 - **A4** Render: `.glb`, review PNGs, overlays, viewer.
 - **A5** First real plan (private repo): a vector plan with a designer parts file, wing

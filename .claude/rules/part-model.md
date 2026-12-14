@@ -20,7 +20,7 @@ swaps) depend on this.
 <plan-id>/
   plan.yaml            # source sheets, calibration, materials, stock list
   parts/<part-id>.json # one file per distinct part
-  assembly.yaml        # where parts and strips sit in 3D (proposed, not implemented)
+  assembly.yaml        # where parts and strips sit in 3D (proposed; bv assemble)
   truth.yaml           # synthetic plans only: degradation parameters, seed, break points
   out/                 # generated SVG/DXF, nested sheets
 ```
@@ -197,7 +197,8 @@ and `crop_px` is a crop box in page mm. A PDF image's placement on its page is r
 
 ## assembly.yaml
 
-Proposed 2026-12-14, not implemented. Design and checks: `docs/ASSEMBLY.md`.
+Proposed 2026-12-14. `bv assemble` reads it (2026-12-14); `views` are not used yet.
+Design and checks: `docs/ASSEMBLY.md`.
 
 Model frame: x aft, y right, z up, mm (fuselage station, butt line, water line). Every
 number comes from tool output or a dimension the plan states; `source` says which.
@@ -246,6 +247,8 @@ members:
 - Instances of a part equal its `qty` (a mirrored pair counts two), or the part is listed
   under `unplaced: [{part, reason}]`.
 - A member's material gives its cross-section; `width_dir` is held square to the path.
+- `rotate` turns are about the frame's own axes, applied in order; a group moves to `at`
+  in its parent, then turns. A mirrored copy's id is `<id>@<group>`.
 
 ## Generated, not traced
 

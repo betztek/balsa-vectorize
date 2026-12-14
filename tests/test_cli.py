@@ -231,3 +231,15 @@ def test_trace_refuses_extend_mm_where_it_would_do_nothing(tmp_path, extra):
     result = run_cli("trace", str(tmp_path / "sheets" / "sheet1.png"), *extra)
     assert result.returncode == 2
     assert json.loads(result.stdout)["error"]["code"] == "bad_extend"
+
+
+def test_assemble_checks_a_synthetic_wing_written_to_disk(tmp_path):
+    result = run_cli("synth-wing", "--out", str(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "assembly.yaml").is_file()
+    result = run_cli("assemble", str(tmp_path))
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["summary"] == {"error": 0, "warn": 0, "info": 0}
+    assert len(out["seats"]) == 24  # 12 ribs (6 a side), 2 notches each
+    assert len(out["bodies"]) == 16  # 12 ribs and 4 spars
