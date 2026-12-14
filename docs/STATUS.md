@@ -113,6 +113,7 @@ fits (owner, 2026-12-11). Order:
       (`bv review-page`, self-contained HTML per plan; approve/reject is v2).
       v1 proof of concept done (2026-12-14): `bv review-page` (crops, layers, reference
       pairing, off-ink, tolerance slider, phone and desktop layout, Playwright in CI).
+      Whole sheet behind each part and full-size sheets (2026-12-14).
       Left: approve/reject (v2), README shots with shot-scraper, colour-ink off-ink.
 - [ ] When CC or public-domain test files are first needed: revisit the approval rule for
       third-party files in this repo. Kept as "owner approves each" for now (owner, 2026-12-11).

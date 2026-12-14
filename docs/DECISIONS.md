@@ -833,3 +833,15 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   sheet, under 0.05 px); the rest are the cheapest rules that agree with the hand pairings
   in balsa-plans (Jimmie Allen root rib: wr4, 0.047 mm mean, as in its check notes).
 - Status: Claude, owner review pending.
+
+## 2026-12-14: Review page, whole sheets
+
+- Question: how much of the sheet to carry so a part can be seen in context, within the
+  20 MB page budget a phone downloads.
+- Decision: one image per sheet at 8 px/mm (203 dpi), at most 12 MP, JPEG quality 75; each
+  part stores the 2x3 map from it to its crop, and the crop (20 px/mm) draws on top, so a
+  part stays sharp and the sheet around it is coarser. Both numbers assumed.
+- Why: 8 px/mm keeps a 0.3 mm drawn line about 2 px wide, readable when zoomed out; Mr
+  Mulligan's five sheets add a few MB. Tiled pyramids would be sharper everywhere but need
+  many files or a server.
+- Status: Claude, owner review pending.

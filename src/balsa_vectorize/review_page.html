@@ -61,6 +61,8 @@ button.on, .chip.on { background: #222; color: #fff; border-color: #222; }
 .sheet { margin-bottom: 16px; }
 .sheet svg { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); }
 .sheet path { cursor: pointer; }
+.sheet h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.open-sheet { margin-left: auto; font-size: 14px; padding: 4px 10px; }
 footer { font-size: 12px; color: var(--muted); padding: 4px 12px; }
 @media (min-width: 900px) {
   #listpane { flex: 0 0 380px; border-right: 1px solid var(--line); }
@@ -116,8 +118,10 @@ const D = JSON.parse(document.getElementById("data").textContent);
 const NS = "http://www.w3.org/2000/svg";
 const $ = (id) => document.getElementById(id);
 const byId = Object.fromEntries(D.parts.map((p) => [p.id, p]));
-const layers = { scan: true, outline: true, reference: true, notches: true, holes: true, axes: false };
-let opacity = 1, T = D.tolerance_mm, order = [], current = null;
+const sheetOf = Object.fromEntries(D.sheets.map((s) => [s.id, s]));
+const layers = { context: true, scan: true, outline: true, reference: true, notches: true, holes: true, axes: false };
+let opacity = 1, T = D.tolerance_mm, order = [], current = null, sheetShown = null;
+const SHEET = "sheet:";  // hash prefix of a whole sheet in the zoomable view
 
 // Tolerance: slider 0..100 maps to 0.05..1 mm on a log scale.
 const T_MIN = 0.05, T_MAX = 1.0;
@@ -162,9 +166,29 @@ function drawPart(svg, p, interactive) {
   svg.innerHTML = "";
   svg.setAttribute("viewBox", `0 0 ${p.width} ${p.height}`);
   const world = el("g", { id: interactive ? "world" : "" }, svg);
+  const ctx = interactive && layers.context && p.context ? sheetOf[p.sheet] : null;
+  const m = p.context && p.context.matrix;
+  const toCrop = m ? `matrix(${m[0][0]} ${m[1][0]} ${m[0][1]} ${m[1][1]} ${m[0][2]} ${m[1][2]})` : "";
+  if (ctx && layers.scan) {  // the whole sheet under the sharper crop
+    const g = el("g", { class: "context", transform: toCrop }, world);
+    el("image", { href: ctx.image, x: 0, y: 0, width: ctx.width, height: ctx.height,
+      opacity, preserveAspectRatio: "none" }, g);
+  }
   if (layers.scan || !interactive)
     el("image", { href: p.image, x: 0, y: 0, width: p.width, height: p.height,
       opacity: interactive ? opacity : 1, preserveAspectRatio: "none" }, world);
+  if (ctx) {  // the sheet's other parts, coloured by their worst deviation; tap to open
+    const g = el("g", { class: "others", transform: toCrop }, world);
+    for (const q of ctx.parts) {
+      if (q.id === p.id) continue;
+      const o = byId[q.id];
+      const e = el("path", { d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
+        stroke: COLORS[worst(o)], "stroke-width": 1.5, "stroke-opacity": 0.8,
+        "vector-effect": "non-scaling-stroke", style: "cursor:pointer" }, g);
+      el("title", {}, e).textContent = (o.label ? o.label + " · " : "") + o.id;
+      e.addEventListener("click", () => open(q.id));
+    }
+  }
   const sw = interactive ? 2 : 1.5;
   const line = { fill: "none", "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" };
   if (p.reference && p.reference.outline_px && (layers.reference || !interactive))
@@ -237,9 +261,16 @@ function renderSheets() {
     const wrap = document.createElement("div");
     wrap.className = "sheet";
     const h = document.createElement("h3");
-    h.textContent = "Sheet " + s.id;
+    h.textContent = `Sheet ${s.id} · ${s.parts.length} parts `;
+    const big = document.createElement("button");
+    big.className = "open-sheet";
+    big.textContent = "Open full size";
+    big.onclick = () => open(SHEET + s.id);
+    h.appendChild(big);
     const svg = el("svg", { viewBox: `0 0 ${s.width} ${s.height}` });
-    el("image", { href: s.image, x: 0, y: 0, width: s.width, height: s.height }, svg);
+    const bg = el("image", { href: s.image, x: 0, y: 0, width: s.width, height: s.height }, svg);
+    bg.style.cursor = "zoom-in";
+    bg.addEventListener("click", () => open(SHEET + s.id));
     for (const q of s.parts) {
       const p = byId[q.id];
       const e = el("path", { d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
@@ -261,7 +292,7 @@ function applyView() {
 function renderChips() {
   const box = $("chips");
   box.innerHTML = "";
-  const names = { scan: "Scan", outline: "Outline", reference: "Reference", notches: "Notches",
+  const names = { context: "Sheet", scan: "Scan", outline: "Outline", reference: "Reference", notches: "Notches",
     holes: "Holes", axes: "Axes" };
   for (const k in names) {
     const b = document.createElement("button");
@@ -276,14 +307,37 @@ function renderChips() {
   lab.innerHTML = 'Scan <input type="range" min="0" max="100" aria-label="Scan opacity">';
   const r = lab.querySelector("input");
   r.value = Math.round(opacity * 100);
-  r.oninput = () => { opacity = r.value / 100; const i = $("view").querySelector("image");
-    if (i) i.setAttribute("opacity", opacity); };
+  r.oninput = () => { opacity = r.value / 100;
+    $("view").querySelectorAll("image").forEach((i) => i.setAttribute("opacity", opacity)); };
   box.appendChild(lab);
   const reset = document.createElement("button");
   reset.className = "chip";
   reset.textContent = "Fit";
   reset.onclick = () => { view = { s: 1, x: 0, y: 0 }; applyView(); };
   box.appendChild(reset);
+  const whole = document.createElement("button");
+  whole.className = "chip";
+  whole.id = "whole";
+  whole.textContent = "Whole sheet";
+  whole.onclick = fitSheet;
+  box.appendChild(whole);
+}
+function fitSheet() {
+  if (sheetShown) { view = { s: 1, x: 0, y: 0 }; applyView(); return; }
+  const p = byId[current], s = p && sheetOf[p.sheet];
+  if (!s || !p.context) return;
+  const m = p.context.matrix;
+  const c = [[0, 0], [s.width, 0], [0, s.height], [s.width, s.height]].map(([x, y]) =>
+    [m[0][0] * x + m[0][1] * y + m[0][2], m[1][0] * x + m[1][1] * y + m[1][2]]);
+  const x0 = Math.min(...c.map((q) => q[0])), x1 = Math.max(...c.map((q) => q[0]));
+  const y0 = Math.min(...c.map((q) => q[1])), y1 = Math.max(...c.map((q) => q[1]));
+  // Fit to what the screen shows, in viewBox units: wider or taller than the crop itself.
+  const r = $("view").getBoundingClientRect();
+  const f = Math.min(r.width / p.width, r.height / p.height) || 1;
+  const vw = r.width / f || p.width, vh = r.height / f || p.height;
+  const k = Math.min(vw / (x1 - x0), vh / (y1 - y0));
+  view = { s: k, x: (p.width - k * (x0 + x1)) / 2, y: (p.height - k * (y0 + y1)) / 2 };
+  applyView();
 }
 function info(p) {
   const r = p.reference;
@@ -319,36 +373,101 @@ function info(p) {
     box.append(h, ul);
   }
 }
+function drawSheet(svg, s) {
+  svg.innerHTML = "";
+  svg.setAttribute("viewBox", `0 0 ${s.width} ${s.height}`);
+  const world = el("g", { id: "world" }, svg);
+  if (layers.scan)
+    el("image", { href: s.image, x: 0, y: 0, width: s.width, height: s.height, opacity,
+      preserveAspectRatio: "none" }, world);
+  if (!layers.outline) return;
+  for (const q of s.parts) {
+    const o = byId[q.id];
+    const e = el("path", { d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
+      stroke: COLORS[worst(o)], "stroke-width": 2, "vector-effect": "non-scaling-stroke",
+      style: "cursor:pointer" }, world);
+    el("title", {}, e).textContent = (o.label ? o.label + " · " : "") + o.id;
+    e.addEventListener("click", () => open(q.id));
+  }
+}
+function sheetInfo(s) {
+  const box = $("info");
+  box.innerHTML = "";
+  const p = document.createElement("p");
+  p.textContent = `${s.parts.length} parts, worst first. Tap a part on the sheet or here to open it. ` +
+    `Sheet image ${fmt(s.px_per_mm, 1)} px/mm.`;
+  const ul = document.createElement("ul");
+  for (const id of order) {
+    if (byId[id].sheet !== s.id) continue;
+    const o = byId[id];
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = "#" + encodeURIComponent(id);
+    a.textContent = `${o.label ? o.label + " · " : ""}${id}: max ${fmt(o.dev_max)} mm`;
+    a.onclick = (e) => { e.preventDefault(); open(id); };
+    li.appendChild(a);
+    ul.appendChild(li);
+  }
+  box.append(p, ul);
+}
 function renderDetail(resetView) {
+  if (resetView) view = { s: 1, x: 0, y: 0 };
+  if (sheetShown) {
+    const s = sheetOf[sheetShown];
+    $("dtitle").textContent = `Sheet ${s.id}`;
+    drawSheet($("view"), s);
+    applyView();
+    sheetInfo(s);
+    return;
+  }
   const p = byId[current];
   if (!p) return;
   $("dtitle").textContent = (p.label ? p.label + " · " : "") + p.id;
   drawPart($("view"), p, true);
-  if (resetView) view = { s: 1, x: 0, y: 0 };
   applyView();
   info(p);
 }
-function open(id) {
-  // pushState, so the phone's back button returns to the list; it fires no hashchange.
-  if (location.hash !== "#" + encodeURIComponent(id))
-    history.pushState(null, "", "#" + encodeURIComponent(id));
-  route();
+// The open part lives in the URL hash, so the phone's back button returns to the list.
+// Previews that show the page in an iframe's srcdoc (Claude's file preview) refuse history
+// changes: the part still opens there, the URL just doesn't follow.
+const hashId = () => decodeURIComponent(location.hash.slice(1));
+function setUrl(hash) {
+  try { history.pushState(null, "", hash || location.pathname + location.search); } catch (e) {}
 }
-function route() {
-  const id = decodeURIComponent(location.hash.slice(1));
+function open(id) {
+  if (hashId() !== id) setUrl("#" + encodeURIComponent(id));
+  show(id);
+}
+function back() {
+  if (location.hash) setUrl("");
+  show(null);
+}
+function route() { show(hashId()); }
+function show(id) {
   const app = $("app");
-  if (byId[id]) {
+  if (id && id.startsWith(SHEET) && sheetOf[id.slice(SHEET.length)]) {
+    sheetShown = id.slice(SHEET.length);
+    app.className = "show-detail";
+    renderDetail(true);
+  } else if (byId[id]) {
+    sheetShown = null;
     current = id;
     app.className = "show-detail";
     renderDetail(true);
     document.querySelectorAll(".card").forEach((c) => c.classList.toggle("sel", c.dataset.id === id));
   } else {
+    sheetShown = null;
     app.className = "";
     if (current) { const c = document.querySelector(`.card[data-id="${CSS.escape(current)}"]`);
       if (c) c.scrollIntoView({ block: "nearest" }); }
   }
 }
 function step(k) {
+  if (sheetShown) {
+    const ids = D.sheets.map((s) => s.id), i = ids.indexOf(sheetShown);
+    open(SHEET + ids[(i + k + ids.length) % ids.length]);
+    return;
+  }
   if (!current) return;
   const i = order.indexOf(current);
   open(order[(i + k + order.length) % order.length]);
@@ -360,13 +479,13 @@ function step(k) {
   const pts = new Map();
   let last = null;
   function toSvg(cx, cy) {
-    const p = byId[current], r = svg.getBoundingClientRect();
+    const p = sheetShown ? sheetOf[sheetShown] : byId[current], r = svg.getBoundingClientRect();
     const k = Math.min(r.width / p.width, r.height / p.height);
     return [(cx - r.left - (r.width - p.width * k) / 2) / k, (cy - r.top - (r.height - p.height * k) / 2) / k];
   }
   function zoomAt(cx, cy, f) {
     const [px, py] = toSvg(cx, cy);
-    const s = Math.min(Math.max(view.s * f, 0.5), 80);
+    const s = Math.min(Math.max(view.s * f, 0.01), 80);
     f = s / view.s;
     view = { s, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
     applyView();
@@ -377,7 +496,7 @@ function step(k) {
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
   svg.addEventListener("pointermove", (e) => {
-    if (!pts.has(e.pointerId) || !current) return;
+    if (!pts.has(e.pointerId) || !(current || sheetShown)) return;
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     const a = [...pts.values()];
     const cx = a.reduce((q, p) => q + p[0], 0) / a.length;
@@ -410,11 +529,11 @@ function setT(t) {
   $("tolv").textContent = `${t.toFixed(2)} mm (${inch(t)} in)`;
   try { localStorage.setItem("bv-review-tol", String(t)); } catch (e) {}
   sortParts(); renderList(); renderSheets();
-  if (current) renderDetail(false);
+  if (current || sheetShown) renderDetail(false);
 }
 $("tol").value = Math.round(fromT(T));
 $("tol").oninput = (e) => setT(toT(Number(e.target.value)));
-$("back").onclick = () => { location.hash = ""; };
+$("back").onclick = back;
 $("prev").onclick = () => step(-1);
 $("next").onclick = () => step(1);
 $("tab-parts").onclick = () => { $("parts").hidden = false; $("sheets").hidden = true;
@@ -425,7 +544,7 @@ document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
   if (e.key === "ArrowRight" || e.key === "j") step(1);
   else if (e.key === "ArrowLeft" || e.key === "k") step(-1);
-  else if (e.key === "Escape") location.hash = "";
+  else if (e.key === "Escape") back();
 });
 window.addEventListener("hashchange", route);
 window.addEventListener("popstate", route);

@@ -41,7 +41,9 @@ had no way to draw a part over its scan.
   resampled, so the overlay maps through the part's stored transform exactly.
 - Raster sheets above about 20 px/mm (508 dpi) are downsampled to that (assumed cap), JPEG.
 - Vector sheets: the PDF box rasterized at the same density.
-- Per sheet: one overview image about 2500 px wide.
+- Per sheet: one whole-sheet image at 8 px/mm (203 dpi), at most 12 MP, never above the
+  scan's own pixels (both assumed). It sits under each part's crop, so zooming out from a
+  part shows the whole sheet with the other parts drawn on it (owner asked, 2026-12-14).
 - Sheet images are extracted from the source PDF on demand (`bv pdf-extract`), never committed.
 
 ## D. Layers (each with a toggle)
@@ -83,7 +85,10 @@ no label.
 
 - Phone: part cards with thumbnails, sorted worst-first, each with mean/max, flag count and
   status. Tap for detail: pinch-zoom and pan, swipe to next and previous, toggle chips at the
-  bottom, flags listed under the image. Sheet overview with outlines; tap a part to open it.
+  bottom, flags listed under the image. Sheets tab: each sheet opens full size in the same
+  zoomable view (owner asked, 2026-12-14); tap a part on it to open that part.
+- Works inside an iframe's srcdoc (Claude's file preview), where the URL can't follow the
+  open part.
 - Desktop (final plan review is likely there; owner, 2026-12-14): two panes, list left and
   part right; wheel zoom, arrow keys for next and previous.
 
