@@ -127,7 +127,11 @@ generic and lives here; models load locally, so no plan geometry goes on a publi
 
 - Output DXF for RDWorks (Ruida controller, CO2 laser). What RDWorks accepts in a DXF is
   assumed until tested.
-- Kerf is compensated at export, per material.
+- Fit and kerf are setup parameters, not plan data (owner, 2026-12-14): they change with
+  the stock batch, the material and the machine setup, so they are given at export time
+  (per material, per setup) and adjusted on the fly. A plan's `fit` in plan.yaml is only a
+  starting default. The fit coupon checks a starting value; nothing waits on it.
+- Kerf is compensated at export, per material and setup.
 - Balsa sheet thickness varies from nominal; measured thickness wins when present.
 - Nesting keeps grain direction: rotations 0/180° only. Use Deepnest or SVGnest before
   writing a nester.
