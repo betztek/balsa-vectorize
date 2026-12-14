@@ -123,6 +123,9 @@ def test_whole_sheet_behind_the_part(browser, page_url):
     assert scale < 1
     others.first.dispatch_event("click")
     expect(page.locator("#dtitle")).not_to_have_text(first)
+    page.locator('.chip[data-layer="others"]').click()  # neighbours' outlines off
+    expect(page.locator("#view g.others")).to_have_count(0)
+    expect(page.locator("#view g.context")).to_have_count(1)
     page.locator('.chip[data-layer="context"]').click()
     expect(page.locator("#view g.context")).to_have_count(0)
     assert errors == []

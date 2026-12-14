@@ -119,7 +119,7 @@ const NS = "http://www.w3.org/2000/svg";
 const $ = (id) => document.getElementById(id);
 const byId = Object.fromEntries(D.parts.map((p) => [p.id, p]));
 const sheetOf = Object.fromEntries(D.sheets.map((s) => [s.id, s]));
-const layers = { context: true, scan: true, outline: true, reference: true, notches: true, holes: true, axes: false };
+const layers = { context: true, others: true, scan: true, outline: true, reference: true, notches: true, holes: true, axes: false };
 let opacity = 1, T = D.tolerance_mm, order = [], current = null, sheetShown = null;
 const SHEET = "sheet:";  // hash prefix of a whole sheet in the zoomable view
 
@@ -177,7 +177,7 @@ function drawPart(svg, p, interactive) {
   if (layers.scan || !interactive)
     el("image", { href: p.image, x: 0, y: 0, width: p.width, height: p.height,
       opacity: interactive ? opacity : 1, preserveAspectRatio: "none" }, world);
-  if (ctx) {  // the sheet's other parts, coloured by their worst deviation; tap to open
+  if (ctx && layers.others) {  // the sheet's other parts, coloured by their worst deviation; tap to open
     const g = el("g", { class: "others", transform: toCrop }, world);
     for (const q of ctx.parts) {
       if (q.id === p.id) continue;
@@ -292,7 +292,7 @@ function applyView() {
 function renderChips() {
   const box = $("chips");
   box.innerHTML = "";
-  const names = { context: "Sheet", scan: "Scan", outline: "Outline", reference: "Reference", notches: "Notches",
+  const names = { context: "Sheet", others: "Other parts", scan: "Scan", outline: "Outline", reference: "Reference", notches: "Notches",
     holes: "Holes", axes: "Axes" };
   for (const k in names) {
     const b = document.createElement("button");
