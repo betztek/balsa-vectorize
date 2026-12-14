@@ -195,6 +195,11 @@ function devPaths(pts, dev) {
 const overShare = (p) => p.dev.filter((d) => d > T).length / Math.max(1, p.dev.length);
 const worst = (p) => cls(p.dev_max);
 
+function sheetHoles(q, parent) {  // a part's holes on a whole-sheet image
+  for (const h of q.holes || [])
+    el("path", { class: "hole", d: pathOf(h, true), fill: "none", stroke: "var(--hole)", "stroke-width": 1.5,
+      "vector-effect": "non-scaling-stroke", "pointer-events": "none" }, parent);
+}
 function drawPart(svg, p, interactive) {
   svg.innerHTML = "";
   svg.setAttribute("viewBox", `0 0 ${p.width} ${p.height}`);
@@ -220,6 +225,7 @@ function drawPart(svg, p, interactive) {
         "vector-effect": "non-scaling-stroke", style: "cursor:pointer" }, g);
       el("title", {}, e).textContent = (o.label ? o.label + " · " : "") + o.id;
       e.addEventListener("click", () => open(q.id));
+      if (layers.holes) sheetHoles(q, g);
     }
   }
   const sw = interactive ? 2 : 1.5;
@@ -298,7 +304,7 @@ function renderSheets() {
     const wrap = document.createElement("div");
     wrap.className = "sheet";
     const h = document.createElement("h3");
-    h.textContent = `Sheet ${s.id} · ${s.parts.length} parts `;
+    h.textContent = `${s.title || "Sheet " + s.id} · ${s.parts.length ? s.parts.length + " parts" : "no parts traced"} `;
     const big = document.createElement("button");
     big.className = "open-sheet";
     big.textContent = "Open full size";
@@ -310,10 +316,11 @@ function renderSheets() {
     bg.addEventListener("click", () => open(SHEET + s.id));
     for (const q of s.parts) {
       const p = byId[q.id];
-      const e = el("path", { d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
+      const e = el("path", { class: "part", d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
         stroke: COLORS[worst(p)], "stroke-width": 2.5, "vector-effect": "non-scaling-stroke" }, svg);
       el("title", {}, e).textContent = (p.label || "") + " " + p.id;
       e.onclick = () => open(q.id);
+      sheetHoles(q, svg);
     }
     wrap.append(h, svg);
     box.appendChild(wrap);
@@ -431,19 +438,22 @@ function drawSheet(svg, s) {
   if (!layers.outline) return;
   for (const q of s.parts) {
     const o = byId[q.id];
-    const e = el("path", { d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
+    const e = el("path", { class: "part", d: pathOf(q.pts, true), fill: "rgba(0,0,0,0.01)",
       stroke: COLORS[worst(o)], "stroke-width": 2, "vector-effect": "non-scaling-stroke",
       style: "cursor:pointer" }, world);
     el("title", {}, e).textContent = (o.label ? o.label + " · " : "") + o.id;
     e.addEventListener("click", () => open(q.id));
+    if (layers.holes) sheetHoles(q, world);
   }
 }
 function sheetInfo(s) {
   const box = $("info");
   box.innerHTML = "";
   const p = document.createElement("p");
-  p.textContent = `${s.parts.length} parts, worst first. Tap a part on the sheet or here to open it. ` +
-    `Sheet image ${fmt(s.px_per_mm, 1)} px/mm.`;
+  p.textContent = (s.parts.length
+    ? `${s.parts.length} parts, worst first. Tap a part on the sheet or here to open it. `
+    : `${s.title || s.id}: no parts traced on this page; shown for context. `) +
+    `Image ${fmt(s.px_per_mm, 1)} px/mm.`;
   const ul = document.createElement("ul");
   for (const id of order) {
     if (byId[id].sheet !== s.id) continue;
@@ -463,7 +473,7 @@ function renderDetail(resetView) {
   if (resetView) view = { s: 1, x: 0, y: 0 };
   if (sheetShown) {
     const s = sheetOf[sheetShown];
-    $("dtitle").textContent = `Sheet ${s.id}`;
+    $("dtitle").textContent = s.title || `Sheet ${s.id}`;
     drawSheet($("view"), s);
     applyView();
     sheetInfo(s);

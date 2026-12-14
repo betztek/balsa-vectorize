@@ -70,7 +70,7 @@ def test_desktop_two_panes_and_keys(browser, page_url):
     page.keyboard.press("ArrowRight")
     expect(page.locator("#dtitle")).not_to_have_text(first)
     page.locator("#tab-sheets").click()
-    expect(page.locator(".sheet svg path")).to_have_count(2)
+    expect(page.locator(".sheet svg path.part")).to_have_count(2)  # holes: path.hole
     assert errors == []
     ctx.close()
 
@@ -137,9 +137,9 @@ def test_sheet_opens_full_size_in_the_zoomable_view(browser, page_url):
     page.locator("#tab-sheets").click()
     page.locator(".open-sheet").first.click()
     expect(page.locator("#detail")).to_be_visible()
-    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1")
+    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1 · sheet1.png")
     expect(page.locator("#view image")).to_have_count(1)
-    parts = page.locator("#view path")
+    parts = page.locator("#view path.part")
     expect(parts).to_have_count(2)
     page.locator("#view").dispatch_event("dblclick")  # zoom in
     scale = page.locator("#world").evaluate("g => g.transform.baseVal.consolidate().matrix.a")
@@ -156,11 +156,11 @@ def test_real_mouse_click_opens_a_part_on_the_sheet(browser, page_url):
     ctx, page, errors = _open(browser, page_url, DESKTOP)
     page.locator("#tab-sheets").click()
     page.locator(".open-sheet").first.click()
-    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1")
-    box = page.locator("#view path").first.bounding_box()
+    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1 · sheet1.png")
+    box = page.locator("#view path.part").first.bounding_box()
     # The outline's inside is clickable too (a near-transparent fill): click its middle.
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    expect(page.locator("#dtitle")).not_to_have_text("Sheet sheet1")
+    expect(page.locator("#dtitle")).not_to_have_text(re.compile(r"^Sheet "))
     first = page.locator("#dtitle").text_content()
     page.locator("#whole").click()
     other = page.locator("#view g.others path").first.bounding_box()
@@ -192,7 +192,7 @@ def test_marks_and_verdicts_export_and_read_back(browser, page_url, tmp_path):
     page.locator("#tab-sheets").click()
     page.locator(".open-sheet").first.click()
     page.locator("#annotate").click()
-    target = page.locator("#view path").nth(1)  # parts are drawn in id order: f1, r1
+    target = page.locator("#view path.part").nth(1)  # parts are drawn in id order: f1, r1
     # The outline's own box (Playwright's bounding_box adds the stroke).
     box = target.evaluate(
         "e => { const r = e.getBoundingClientRect();"
@@ -207,11 +207,11 @@ def test_marks_and_verdicts_export_and_read_back(browser, page_url, tmp_path):
     page.locator("#anntext").fill("R1 again")
     page.locator("#annsave").click()
     expect(page.locator("#view .note")).to_have_count(1)
-    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1")  # annotating didn't navigate
+    expect(page.locator("#dtitle")).to_have_text("Sheet sheet1 · sheet1.png")  # annotating didn't navigate
 
     # A part: pin it, approve it.
     page.locator("#annotate").click()  # off, so a click opens the part
-    page.locator("#view path").nth(1).dispatch_event("click")
+    page.locator("#view path.part").nth(1).dispatch_event("click")
     expect(page.locator("#dtitle")).to_have_text("R1 · r1")
     page.locator("#annotate").click()
     stage = page.locator("#view").bounding_box()

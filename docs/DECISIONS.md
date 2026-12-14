@@ -925,3 +925,20 @@ tip ribs, private repo). Each had its own cause; each fix has a synthetic test.
 - Why: works on a downloaded file on a phone with no server; the hash rule keeps "only the
   owner approves" true for the part as cut.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: review page after the owner's look at every plan
+
+- **Holes on the whole-sheet view.** The owner: the Mosquito's cutouts were traced "but
+  it doesn't show on the full view which is misleading". Each part's holes now go on the
+  sheet image too (sheet view, Sheets tab, and the other parts behind a part).
+- **Every PDF page.** The owner: "the html should show all the PDF pages, not just the ones
+  that geometry was pulled out of". Every page of the plan's `source/*.pdf` that no sheet
+  names is added to the Sheets tab, context only, at most 4 MP each (assumed: keeps a
+  page with several printwood sheets near its old size).
+- **Trimmed overlay fit.** RF4 W2's laser part is 1.2 mm shorter at the nose than the
+  drawing; the least-squares fit spread that along the rib and the notches looked
+  shifted ("way off"). The review page's final fit to the reference now leaves out the
+  worst 5% of points each step (`register(trim=)`). Synthetic test: a 1.2 mm shorter
+  nose keeps the notches at 0 (plain fit: 0.4 mm off). 10% stalled and 20% left out the
+  trailing edge too, so 5% (assumed). RF4 W2 mean 0.084 -> 0.058 mm, the nose 1.56 mm max.
+- Status: Claude, owner review pending.
