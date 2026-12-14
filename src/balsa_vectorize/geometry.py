@@ -166,6 +166,8 @@ def cut_notches(start, segments, notches):
             if shape == "v" and (seg["type"] != "line" or angle):
                 raise ValueError(f"V notch at {pos} mm on edge {i}: only on a line edge, walls "
                                  "not turned")
+            if shape == "v" and not (width / 2 <= pos <= edge_length(p0, seg) - width / 2):
+                raise ValueError(f"V notch at {pos} mm on edge {i} runs off the edge")
             if abs(angle) >= 80.0:
                 raise ValueError(f"notch at {pos} mm on edge {i}: walls turned {angle} deg, "
                                  "under 80 either way")

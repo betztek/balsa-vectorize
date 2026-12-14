@@ -23,7 +23,9 @@ def notch_width(notch, plan):
         size = mated.get("measured_width_mm") or mated["width_mm"]
     elif across == "diagonal":  # a strip set on edge (turned 45 deg): across its corners
         t = mated.get("measured_thickness_mm") or mated["nominal_thickness_mm"]
-        w = mated.get("measured_width_mm") or mated.get("width_mm") or t
+        w = mated.get("measured_width_mm") or mated.get("width_mm")
+        if not w:
+            raise ValueError(f"notch across 'diagonal': material {mated['id']!r} has no width")
         size = math.hypot(t, w)
     else:
         raise ValueError(
@@ -58,6 +60,7 @@ def notch_geometry(part, plan):
                 "inward": list(inward),  # left of travel on a CCW outline
                 "width_mm": notch_width(n, plan),
                 "depth_mm": n["depth_mm"],
+                "shape": n.get("shape", "rect"),
             }
         )
     return out

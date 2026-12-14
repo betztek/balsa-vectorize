@@ -74,3 +74,25 @@ def test_a_v_notch_is_exported_to_the_dxf(tmp_path):
     pts = {tuple(round(c, 6) for c in p[:2]) for p in cut[0].get_points("xy")}
     w = DIAG + 0.1
     assert (25.0, round(10 - w / 2, 6)) in pts
+
+
+def test_across_the_diagonal_uses_measured_sizes_and_needs_a_width():
+    plan = {"materials": [{"id": "s", "kind": "strip", "nominal_thickness_mm": 2.0,
+                           "measured_thickness_mm": 2.1, "width_mm": 6.0, "grain": "length"},
+                          {"id": "sheet", "kind": "sheet", "nominal_thickness_mm": 1.6,
+                           "grain": "length"}],
+            "fit": {"default": {"fit_mm": 0.0, "kerf_mm": 0.0}}}
+    assert notch_width(v_notch(mates="s"), plan) == pytest.approx(math.hypot(2.1, 6.0))
+    with pytest.raises(ValueError, match="width"):
+        notch_width(v_notch(mates="sheet"), plan)
+
+
+def test_a_v_notch_running_off_its_edge_is_refused():
+    with pytest.raises(ValueError, match="V notch"):
+        outline_polyline(block(v_notch(position_mm=1.0)), PLAN)
+
+
+def test_notch_geometry_says_which_notches_are_vs():
+    from balsa_vectorize.part import notch_geometry
+
+    assert [g["shape"] for g in notch_geometry(block(v_notch()), PLAN)] == ["v"]
