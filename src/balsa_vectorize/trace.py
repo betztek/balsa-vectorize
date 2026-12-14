@@ -447,7 +447,8 @@ EXTEND_LEAD_MM = 1.5  # a line end's direction: from its skeleton this far back 
 def _line_ends(skel, lead_px):
     """[(end point (row, col), unit direction out of the line)] for skeleton ends whose
     branch runs at least lead_px without a junction (shorter ones are spurs at corners
-    and blobs); the direction is the line fitted to the branch, up to 3 x lead_px of it."""
+    and blobs); the direction is the line fitted to the branch, up to 3 x lead_px of it,
+    as far as it stays within 2 px of the line through its first lead_px."""
     rows, cols = skel.shape
     count = ndimage.convolve(skel.astype(int), np.ones((3, 3), int), mode="constant") - 1
     out = []
@@ -482,7 +483,9 @@ def _line_ends(skel, lead_px):
 def extend_ends(ink, reach_px, lead_px, edge=True):
     """Ink with line ends that stop short drawn on, at the line's width, along their
     direction: two ends whose continuations meet within reach_px (a corner left open, or
-    a straight line broken) are drawn to their meeting point; else an end whose
+    a straight line broken) are drawn to their meeting point, and two near-parallel ends
+    that point at each other within 20 deg (a curve meeting a line nearly end on) are
+    joined end to end; else an end whose
     continuation meets other ink, or (with edge) the image edge, within reach_px is drawn
     to it. Returns (ink, mask of the drawn-on ink (not 1-2 px breaks closed),
     number of ends extended)."""
@@ -511,9 +514,9 @@ def extend_ends(ink, reach_px, lead_px, edge=True):
             # A straight line broken: near parallel, facing, on one line.
             on_line = (parallel and u @ v < -0.95 and gap @ u > 0 and gap @ v < 0
                        and np.hypot(*gap) <= reach_px and abs(_cross2(u, gap)) <= half + 1)
-            # Or each end points at the other, off line (a curve meeting a straight line
-            # nearly end on). Either way joined end to end.
-            if on_line or _facing(p, u, q, v, reach_px):
+            # Or, near parallel, each end points at the other, off line (a curve meeting a
+            # straight line nearly end on). Either way joined end to end.
+            if on_line or (parallel and _facing(p, u, q, v, reach_px)):
                 pairs.append((float(np.hypot(*gap)), a, b, (p + q) / 2))
                 continue
             if parallel:
@@ -560,12 +563,13 @@ def extend_ends(ink, reach_px, lead_px, edge=True):
     return ink | added, added, len(targets)
 
 
-FACING_COS = math.cos(math.radians(30))
+FACING_COS = math.cos(math.radians(20))
 
 
 def _facing(p, u, q, v, reach_px):
-    """Ends p (pointing u) and q (pointing v) each point at the other within 30 deg, and
-    are within reach_px."""
+    """Ends p (pointing u) and q (pointing v) each point at the other within 20 deg, and
+    are within reach_px. Callers use it only for near-parallel ends (their lines within
+    30 deg); ends further turned meet at a corner."""
     gap = q - p
     dist = float(np.hypot(*gap))
     if dist == 0 or dist > reach_px:

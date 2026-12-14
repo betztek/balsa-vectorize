@@ -303,3 +303,30 @@ def test_an_end_just_past_its_corner_still_closes_it():
     assert _joined(ink, out)
     rows = np.nonzero(added)[0]
     assert rows.max() <= 20.5 * k
+
+
+def test_parallel_strokes_side_by_side_are_not_joined():
+    """Two separate strokes 1.5 mm apart, ends 3 mm apart along them (hatching, a
+    dimension line beside an outline): not one line broken, so left alone."""
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    ink = _lines_sheet([((5, 10), (15, 10)), ((18, 11.5), (30, 11.5))])
+    out, _, _ = extend_ends(ink, 4 * k, round(1.5 * k), edge=False)
+    assert not _joined(ink, out)
+
+
+def test_a_40_degree_bend_left_open_is_closed_at_its_apex():
+    """Two lines meeting at 140 deg (a 40 deg bend), each stopping 1.5 mm short of the
+    apex at (20, 10) mm: drawn on to the apex, not joined by a chord across it."""
+    from balsa_vectorize.trace import extend_ends
+
+    k = 300 / 25.4
+    t = np.radians(40)
+    a0 = (20 - 1.5, 10.0)
+    b0 = (20 + 1.5 * np.cos(t), 10 + 1.5 * np.sin(t))
+    b1 = (20 + 12 * np.cos(t), 10 + 12 * np.sin(t))
+    ink = _lines_sheet([((8, 10), a0), (b0, b1)])
+    out, _, _ = extend_ends(ink, 4 * k, round(1.5 * k), edge=False)
+    assert _joined(ink, out)
+    assert out[round(10 * k), round(20 * k) - 1 : round(20 * k) + 1].any()  # the apex
