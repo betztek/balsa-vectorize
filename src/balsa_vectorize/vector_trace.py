@@ -108,7 +108,7 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
     from shapely.geometry import LineString, MultiLineString, Polygon
     from shapely.ops import polygonize, unary_union
 
-    lines = []
+    lines, n_dots = [], 0
     for start, segs, closed, _, _ in pieces:
         pts, p0 = [tuple(start)], tuple(start)
         for sg in segs:
@@ -116,8 +116,14 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
             p0 = tuple(sg["to"])
         if closed:
             pts.append(tuple(start))
-        if len(pts) >= 2:
-            lines.append(LineString(pts))
+        if len(pts) < 2:
+            continue
+        ln = LineString(pts)
+        x0, y0, x1, y1 = ln.bounds
+        if closed and max(x1 - x0, y1 - y0) < MIN_SIZE_MM:
+            n_dots += 1  # a dot (stipple shading): not a part, and no target for a gap below
+            continue
+        lines.append(ln)
     # Close small gaps: a line end within join_mm of another line gets a short connector
     # to the nearest point on it (CAD joints that miss by a few hundredths of a mm).
     from shapely.geometry import Point
@@ -133,8 +139,12 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
                 if 0 < d <= join_mm and (best is None or d < best[0]):
                     best = (d, other)
             if best is not None:
+                # Run the connector a little past the line it meets: a T-junction landing
+                # between grid points would otherwise miss the snapped line by a hair.
                 q = best[1].interpolate(best[1].project(end))
-                bridges.append(LineString([end, q]))
+                ux, uy = (q.x - end.x) / best[0], (q.y - end.y) / best[0]
+                over = (q.x + ux * 2 * GRID_MM, q.y + uy * 2 * GRID_MM)
+                bridges.append(LineString([end, over]))
     net = unary_union(shapely.set_precision(MultiLineString(lines + bridges), GRID_MM))
     faces = [f for f in polygonize(net) if f.area > 0]
     x0, y0, x1, y1 = box_mm
@@ -159,7 +169,7 @@ def _face_parts(pieces, widths, box_mm, join_mm=JOIN_MM, merge=False, notch_max=
                  if max(Polygon(r).bounds[2] - Polygon(r).bounds[0],
                         Polygon(r).bounds[3] - Polygon(r).bounds[1]) >= MIN_SIZE_MM]
         parts.append((outer, holes, stroke))
-    info = {"faces": len(outers), "dots": len(dots), "open_paths": None,
+    info = {"faces": len(outers), "dots": len(dots) + n_dots, "open_paths": None,
             "faces_merged": merged}
     return parts, info
 

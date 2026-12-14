@@ -241,3 +241,49 @@ def test_merge_cuts_small_boxes_on_the_outline_as_notches(tmp_path):
     solid = json.loads(run_cli(*args).stdout)["outlines"][0]
     cut = json.loads(run_cli(*args, "--notch-max-mm", "3.5").stdout)["outlines"][0]
     assert len(cut["notches"]) == len(solid["notches"]) + 1
+
+
+def test_faces_ignore_dots_when_closing_line_ends(tmp_path):
+    # RF4 W1 style: a sheeting line inside the rib stops 0.03 mm short of the line it
+    # meets, and a stipple dot (the sheeting's shading) sits even closer to its end. The
+    # gap must close onto the line, not the dot, or the rib and the sheeting merge.
+    doc = pymupdf.open()
+    page = doc.new_page(width=300 * PT, height=200 * PT)
+    shape = page.new_shape()
+    rect = [page_pt(p) for p in ((0.0, 0.0), (100.0, 0.0), (100.0, 20.0), (0.0, 20.0))]
+    shape.draw_polyline(rect + [rect[0]])
+    shape.draw_line(page_pt((90.0, 0.0)), page_pt((90.0, 20.0)))  # TE stock
+    shape.draw_line(page_pt((0.0, 18.5)), page_pt((89.94, 18.5)))  # sheeting, 0.03 page mm short
+    dot = page_pt((89.94, 18.46))  # 0.02 page mm from the line's end
+    shape.draw_rect(pymupdf.Rect(dot.x, dot.y, dot.x + 0.01, dot.y + 0.01))
+    shape.finish(color=(0, 0, 0), width=0.1, closePath=False)
+    shape.commit()
+    doc.save(tmp_path / "p.pdf")
+    box = f"{ORIGIN[0] - 3},{ORIGIN[1] - 13},{ORIGIN[0] + 53},{ORIGIN[1] + 3}"
+    args = ["trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale", str(SCALE)]
+    out = json.loads(run_cli(*args, "--faces").stdout)
+    body = out["outlines"][0]  # largest first
+    ys = [p[1] for p in body["outline_px"]]
+    assert (max(ys) - min(ys)) * SCALE == pytest.approx(18.5, abs=0.05)
+    assert out["faces"] == 3
+
+
+@pytest.mark.parametrize("short", [0.013, 0.027, 0.041, 0.063, 0.077])
+def test_faces_close_a_line_ending_a_hair_off_a_slanted_one(tmp_path, short):
+    # RF4 W1: a sheeting line stops a few hundredths short of a slanted line. Its connector
+    # lands on that line between grid points; snapped to the grid, the two can miss.
+    doc = pymupdf.open()
+    page = doc.new_page(width=300 * PT, height=200 * PT)
+    shape = page.new_shape()
+    rect = [page_pt(p) for p in ((0.0, 0.0), (100.0, 0.0), (100.0, 20.0), (0.0, 20.0))]
+    shape.draw_polyline(rect + [rect[0]])
+    shape.draw_line(page_pt((87.0, 0.0)), page_pt((93.0, 20.0)))  # slanted TE stock
+    end_x = 87.0 + 6.0 * 18.5 / 20.0 - short  # part mm; the gap is short / SCALE page mm
+    shape.draw_line(page_pt((0.0, 18.5)), page_pt((end_x, 18.5)))  # sheeting
+    shape.finish(color=(0, 0, 0), width=0.1, closePath=False)
+    shape.commit()
+    doc.save(tmp_path / "p.pdf")
+    box = f"{ORIGIN[0] - 3},{ORIGIN[1] - 13},{ORIGIN[0] + 53},{ORIGIN[1] + 3}"
+    args = ["trace-vector", str(tmp_path / "p.pdf"), "--box", box, "--scale", str(SCALE)]
+    out = json.loads(run_cli(*args, "--faces").stdout)
+    assert out["faces"] == 3

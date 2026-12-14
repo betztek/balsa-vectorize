@@ -18,14 +18,14 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
    waits for that scale question (private note).
 2. L-29 part files (`bv trace --ink blue --thicken 3`, private repo note) once the spar
    boxes' meaning is settled: notches to cut, or spar positions only.
-3. Lines across a part: `--faces --merge` (2026-12-13) makes Topsy's ribs. Still
-   open: a line inside a part that meets the outline only in places (RF4 W1/W2 sheeting:
-   the designer cuts inside it). Needs "trace the inner line" or an inward offset rule.
-4. Notches on curved edges: the Mosquito half formers (private repo, D42) carry stringer
-   notches on curved (cubic) edges. The tracer keeps them as outline geometry, but doesn't
-   recognise them as notch features (part-model.md allows notches on lines and arcs only).
-   Needs a part-model change first (notch on a cubic: position along the curve, walls
-   square to the tangent), then the detector.
+3. Lines across a part: done for RF4 W1/W2 (2026-12-14). `--faces` no longer joins line
+   ends onto stipple dots, and connectors overshoot grid snapping.
+4. Notch boxes drawn inside the outline (Guillow's kit style, Mosquito formers and ribs):
+   the outline runs on across the notch mouth, and a box behind it marks the notch, with
+   a dashed box outside for the spar. The tracer keeps the outline and drops the box (it
+   touches the outline, so it is no hole). Needs: inner boxes that touch the outline,
+   with a material's width, cut as notches. (The 2026-12-13 note blamed curved edges:
+   wrong. The detector handles a mouth on a curve by fitting an arc across it.)
 5. Printwood scans whose lines stop short of the image edge: extend line ends to a
    stated border box (`docs/DECISIONS.md`, printwood entry). Low priority while kit
    printwood comes with DXF.
@@ -137,6 +137,8 @@ After the Phase 1 gate (physical):
   of 1.4. Not worth it while scans like this come with a redraw; check such slots by eye.
 
 ## Done (recent)
+
+- 2026-12-14 `--faces`: line ends close onto lines, not stipple dots; RF4 W1/W2 traced.
 
 - 2026-12-13 `trace-vector --merge`, `--notch-max-mm`; `bv trace --fill`; raster shaped
   holes; compare no longer crashes on an unmatched traced notch.
