@@ -691,3 +691,20 @@ Format: `## YYYY-MM-DD <question>` then Options, Decision, Why, and Status.
   arc fades out before the base line). The "303A" label leaves a 7.7 x 5.3 mm cell
   inside its "0": which cells are parts stays the caller's call.
 - Status: Claude, owner review pending.
+
+## 2026-12-14: Sharp points (rib trailing edges) restored by the fitter
+
+- Question: Mr Mulligan sheet 303E's rib trailing edges (about 20 deg) came out 1.0 to
+  1.4 mm short of the kit DXF's points, a few up to 3.8 mm. Two causes in `fit.py`: the
+  kink test took a hairpin (a turn near 180 deg) for a kink (it compared unoriented
+  lines), and the round-nose test (2026-12-13) allowed only the ideal set-back, while on
+  a scan the last sliver of paper inside a point is lost, setting the trace back further.
+- Decision: the kink test uses the turn of the lines oriented with the travel; the
+  corner may sit as far from its trace as the allowed set-back (was 1 mm at most); and at
+  points sharper than 60 deg the allowed set-back assumes paper under 0.3 mm wide is lost:
+  (w/2 + 0.15)/sin(t/2) - w/2. 0.3 mm is what 303E's tips measure (assumed from one
+  sheet); the 60 deg limit keeps a rib's round nose (100 deg, 1 mm radius) round.
+- Result on 303E: 15 of 18 ribs' worst point went from 1.0-1.8 mm to 0.2-0.7 mm. Three
+  stay 2.0-3.8 mm: their traced tips are blunt (about 1.5 mm across), not points.
+- Status: Claude, owner review pending.
+

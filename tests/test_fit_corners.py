@@ -52,3 +52,55 @@ def test_traced_sharp_corner_stays_a_corner():
     assert math.hypot(*tip) <= 0.03, tip  # the corner at the true vertex, not on the trace
     # so the fit misses the trace by the sharp corner's rounding there, and only there
     assert abs(err - (w / 2) * (1 / math.sin(math.radians(20.0)) - 1)) <= 0.02, err
+
+
+def test_traced_hairpin_tip_is_restored_to_its_vertex():
+    """A rib's trailing edge: a 5 deg point drawn with a 0.3 mm stroke traces rounded,
+    (0.15)(1/sin(2.5 deg) - 1) = 3.29 mm short of the vertex (Mr Mulligan 303E ribs came
+    out 1 to 3.8 mm short). The lines either side meet at the true vertex."""
+    w = 0.3
+    traced = wedge(5.0, w / 2, length=60.0)
+    _, f = max_error(traced, stroke_mm=w)
+    tip = min(([s["to"] for s in f["segments"]] + [f["start"]]), key=lambda q: q[0])
+    assert math.hypot(*tip) <= 0.1, tip
+
+
+def _traced_trailing_edge(angle_deg, radius, w, lost, length=40.0):
+    """A rib's trailing edge as drawn (centre lines): the lower surface straight along +x
+    from the tip at the origin, the upper surface leaving it at angle_deg and bending back
+    down on an arc of `radius`; closed at x = length. Traced as the tracer does it: the
+    paper inside the lines (centre lines moved in by w/2), less paper narrower than `lost`
+    (an opening by lost/2), then the level set w/2 out from that paper."""
+    from shapely.geometry import Polygon
+
+    a = math.radians(angle_deg)
+    c = np.array([-radius * math.sin(a), radius * math.cos(a)])  # arc centre, above
+    ts = np.linspace(0, length / radius, 400)
+    upper = c + radius * np.column_stack([np.sin(a + ts), -np.cos(a + ts)])
+    upper = upper[upper[:, 0] <= length]
+    shape = Polygon(np.vstack([[[0.0, 0.0], [length, 0.0]], upper[::-1]]))
+    paper = shape.buffer(-w / 2, join_style=2).buffer(-lost / 2).buffer(lost / 2)
+    traced = paper.buffer(w / 2, quad_segs=64)
+    return np.asarray(traced.exterior.coords)[:-1][::-1]
+
+
+def test_a_scanned_sharp_point_whose_paper_tip_is_lost_stays_a_corner():
+    """Mr Mulligan 303E's rib trailing edges (about 23 deg, a curved upper surface, 0.37
+    mm stroke) were taken for curves and came out 1 mm or more short: on a scan the last
+    sliver of paper inside the point is lost to blur and the threshold. Here slivers under
+    0.3 mm go, which leaves the 1.26 mm gap measured on 303E. The fitted point is back at
+    the drawn vertex."""
+    w = 0.37
+    traced = _traced_trailing_edge(23.0, 60.0, w, 0.3)
+    _, f = max_error(traced, stroke_mm=w, tol=0.2)
+    tip = min(([s["to"] for s in f["segments"]] + [f["start"]]), key=lambda q: math.hypot(*q))
+    assert math.hypot(*tip) <= 0.15, tip
+
+
+def test_a_rounded_nose_at_a_blunt_angle_stays_round():
+    """A rib's nose: 100 deg between its sides, a 1 mm radius, drawn with 0.37 mm. Its
+    trace misses the sides' meeting point by 1 (1/sin(50 deg) - 1) = 0.31 mm, well over a
+    sharp corner's 0.06 mm: a curve, also with a loose fit tolerance."""
+    nose = wedge(100.0, 1.0)
+    err, _ = max_error(nose, stroke_mm=0.37, tol=0.1)
+    assert err <= 0.12, err
