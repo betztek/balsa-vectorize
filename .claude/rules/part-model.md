@@ -143,6 +143,10 @@ Synthetic parts: fit 0 and kerf 0, so the rendered notch is exactly the spar's t
 Export (`bv export-dxf`) cuts notches at mated size + fit. Kerf offset is not implemented
 yet: a plan with `kerf_mm` other than 0 is refused (`docs/DECISIONS.md`, 2026-12-13).
 
+Fit and kerf belong to the cut, not the plan (owner, 2026-12-14): they vary per stock
+batch, material and machine setup. plan.yaml `fit` stays as a starting default; export will
+take per-material, per-setup values that override it (planned, `docs/STATUS.md`).
+
 ## Sheet pixels
 
 Pixel coordinates are continuous, origin at the top-left corner of the top-left pixel, x

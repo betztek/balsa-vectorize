@@ -13,6 +13,10 @@ code yet. Decisions Claude made without asking: `docs/DECISIONS.md` (owner revie
 
 ## Next session
 
+0. Nothing on the roadmap waits on the fit coupon (owner, 2026-12-14): fit and kerf are
+   setup parameters at export. Order for the next sprint: export-time fit/kerf and kerf
+   offset; slots sized from stock; setting a notch's material; Phase 2 overlay page;
+   phone-tile simulator; marker stitch and QA; nesting. Plan follow-ups in balsa-plans.
 1. Caudron formers (private repo): their stringer boxes fit as tabs with `--tol auto`,
    but measure about 0.85 of 1/16 in (1.6 mm) at the sheet's scale; `--notch-signs`
    waits for that scale question (private note).
@@ -97,9 +101,12 @@ fits (owner, 2026-12-11). Order:
       closing, gap from the hatch itself). Topsy's original scan: chords within 0.5 mm of
       the redraw. Raster `--fit` now keeps non-circular holes as shaped holes.
 - [ ] Phase 1: one rib from an Outerzone PDF (private repo) → DXF → laser → fits the spar.
-      This is the gate for building the capture rig. DXF export done (2026-12-13,
-      `bv export-dxf`); waits on a rib part file and the owner's test import and cut.
-      First cut: the fit coupon and synthetic rib R1 (owner steps in balsa-plans STATUS).
+      This is the gate for building the capture rig (owner, 2026-12-11). DXF export done
+      (2026-12-13, `bv export-dxf`); the rib part files exist. Only the owner's cut is
+      left. The fit coupon is optional: it gives a starting fit, nothing waits on it.
+- [ ] Fit and kerf as setup parameters at export (owner, 2026-12-14): per material and
+      per machine setup, given when exporting and changed on the fly per batch; plan.yaml
+      `fit` is only the default.
 - [ ] Kerf offset at export (refused for now when `kerf_mm` ≠ 0).
 - [ ] Phase 2: whole plan, plus an overlay page to approve or reject each part.
 - [ ] When CC or public-domain test files are first needed: revisit the approval rule for
