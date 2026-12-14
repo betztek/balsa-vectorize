@@ -176,6 +176,12 @@ plan's views, checked against each other and the views, rendered for the phone.
 
 ## Done (recent)
 
+- 2026-12-14: review page: holes on the whole-sheet view, every PDF page in the Sheets tab,
+  overlay fit leaves out the worst 5% (DECISIONS 2026-12-14). Left (tracer): `--fill`
+  lets a drawn line from a slot to the edge split the part (Topsy W2, W4 from the scan),
+  and finds no notches on the Topsy tailplane rib; a cells trace of KK Cadet T1 runs about
+  2 mm past the drawn trailing end.
+
 - 2026-12-14: notch walls follow each notch's drawing (flush to its edge unless it shares a
   spar axis); plan.yaml `notch_walls` (drawn / surface / spar-axis, plan-wide or per part)
   forces them, recorded on the part; review page off-ink fixed for faint vector lines.

@@ -33,9 +33,12 @@ SHEET_MAX_PX = 12_000_000  # pixels per sheet image (assumed): phones decode it
 OVERVIEW_SAMPLE_MM = 1.0
 JPEG_QUALITY = 80
 SHEET_JPEG_QUALITY = 75
+PAGE_MAX_PX = 4_000_000  # pixels per context-only PDF page (no parts on it; assumed)
 WEAK_MM = 0.5  # a best reference match with a larger mean is no match (assumed)
 TIE_RATIO = 0.2  # a different runner-up this close to the best makes the match ambiguous
 CANDIDATES = 4  # references registered per part, picked by area and perimeter
+REVIEW_TRIM = 0.05  # the overlay's fit leaves out the worst 5% of points (assumed): one
+# local difference (RF4 W2's laser nose, 1.2 mm short) must not slide the whole outline
 SCREEN_MM = 0.5  # sample spacing when screening candidates (metrics.register)
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 
@@ -219,7 +222,7 @@ def _match_reference(poly, refs):
         scored.append((err["mean_mm"], err["max_mm"], r, reg))
     scored.sort(key=lambda s: s[0])
     best = scored[0][2]
-    reg = register(poly, best["poly"])
+    reg = register(poly, best["poly"], trim=REVIEW_TRIM)
     err = contour_error(reg["points"], best["poly"])
     mean, mx = err["mean_mm"], err["max_mm"]
     out = {"id": best["id"], "label": best["label"], "set": best["set"],
@@ -318,6 +321,8 @@ def _part_view(part, plan, sheet, refs):
         "deviation": {"source": source, "mm": [float(d) for d in dev]},
         "reference": match,
         "sheet_px": _affine(to_sheet, resample(poly, OVERVIEW_SAMPLE_MM)).tolist(),
+        "sheet_holes": [_affine(to_sheet, resample(h, OVERVIEW_SAMPLE_MM)).tolist()
+                        for h in hole_polylines(part)],
         "sheet_to_image": to_img,
         "mm_per_unit": mm_per_unit,
     }
@@ -388,10 +393,34 @@ def _sheet_image(sheet, views):
         "width": image.width,
         "height": image.height,
         "px_per_mm": round(px_per_unit / mm_per_unit, 4),
-        "parts": [{"id": v["id"], "pts": _round(_affine(to_img, v["sheet_px"]), 1)}
+        "parts": [{"id": v["id"], "pts": _round(_affine(to_img, v["sheet_px"]), 1),
+                   "holes": [_round(_affine(to_img, h), 1) for h in v["sheet_holes"]]}
                   for v in views],
     }
     return data, {v["id"]: _compose(v["sheet_to_image"], from_img) for v in views}
+
+
+def _other_pages(plan_dir, plan):
+    """Every page of the plan's PDFs under source/ that no sheet names, for context
+    (owner, 2026-12-14: show all the plan's pages), each at most PAGE_MAX_PX pixels."""
+    import pymupdf
+
+    used = {((plan_dir / s["file"]).resolve(), s.get("page", 1)) for s in plan.get("sheets", [])}
+    out = []
+    for pdf in sorted((plan_dir / "source").glob("*.pdf")) if (plan_dir / "source").is_dir() else []:
+        doc = pymupdf.open(pdf)
+        for i, page in enumerate(doc, start=1):
+            if (pdf.resolve(), i) in used:
+                continue
+            w_mm, h_mm = page.rect.width * 25.4 / 72, page.rect.height * 25.4 / 72
+            px_per_mm = min(SHEET_DENSITY, math.sqrt(PAGE_MAX_PX / (w_mm * h_mm)))
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(px_per_mm * 25.4 / 72,
+                                                        px_per_mm * 25.4 / 72), alpha=False)
+            img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            out.append({"id": f"{pdf.stem}-p{i}", "title": f"{pdf.name} page {i}",
+                        "image": _jpeg_uri(img, SHEET_JPEG_QUALITY), "width": img.width,
+                        "height": img.height, "px_per_mm": round(px_per_mm, 4), "parts": []})
+    return out
 
 
 def _page_part(v, context):
@@ -455,13 +484,17 @@ def build_page(plan_path, out_dir, parts_dir=None, reference_dirs=None):
     sheet_data, context = [], {}
     for sid in sorted({v["sheet"] for v in views}):
         d, maps = _sheet_image(sheets[sid], [v for v in views if v["sheet"] == sid])
-        sheet_data.append(dict(d, id=sid))
+        spec = next((s for s in plan.get("sheets", []) if s["id"] == sid), {})
+        name = Path(spec.get("file", "")).name
+        title = f"Sheet {sid} · {name}" + (
+            f" page {spec.get('page', 1)}" if name.lower().endswith(".pdf") else "")
+        sheet_data.append(dict(d, id=sid, title=title))
         context.update(maps)
     data = {
         "plan": {"id": plan["id"], "title": plan.get("title", plan["id"])},
         "tool": {"name": "bv review-page", "version": __version__},
         "tolerance_mm": 0.2,
-        "sheets": sheet_data,
+        "sheets": sheet_data + _other_pages(Path(plan_path).parent, plan),
         "parts": [_page_part(v, context[v["id"]]) for v in views],
     }
     title = html.escape(f"Review: {data['plan']['title']}")
